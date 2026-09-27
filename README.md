@@ -1,1 +1,1 @@
-# paralysis-machinel-learning-pipeline
+# paralysis-machine-learning-pipeline
