@@ -15,7 +15,7 @@ uv run --frozen ruff format --check .
 uv build --no-sources
 ```
 
-Python 3.12 is the development default; CI tests Python 3.12 and 3.13.
+Python 3.14 is the development default and the supported runtime; CI tests Python 3.14.
 Dependencies are pinned in `uv.lock`. Add dependencies with `uv add` (or
 `uv add --dev`) and commit both `pyproject.toml` and `uv.lock`.
 
@@ -36,7 +36,7 @@ initial smoke-test coverage does not establish model correctness.
 Every PR targeting `main` and every push to `main` runs:
 
 1. Ruff lint and format checks with a locked dependency installation.
-2. Pytest on Python 3.12 and 3.13, with at least 90% branch coverage.
+2. Pytest on Python 3.14, with at least 90% branch coverage.
 3. Wheel and source distribution builds plus isolated installation smoke tests.
 4. A single required `CI` check that fails if any validation job fails or is skipped.
 

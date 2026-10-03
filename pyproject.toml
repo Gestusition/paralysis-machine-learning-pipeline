@@ -7,7 +7,7 @@ name = "paralysis-machine-learning-pipeline"
 version = "0.1.0"
 description = "Foundation for a reproducible paralysis machine learning pipeline."
 readme = "README.md"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.14,<3.15"
 
 [dependency-groups]
 dev = [
@@ -37,7 +37,7 @@ show_missing = true
 fail_under = 90
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 line-length = 100
 
 [tool.ruff.lint]
