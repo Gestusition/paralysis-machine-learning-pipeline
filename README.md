@@ -62,12 +62,14 @@ repository template. `main` requires:
 
 - A PR; approving reviews and approval by another person are not required.
 - Passing `CI` from GitHub Actions, with the branch up to date with `main`.
-- Resolved review conversations and a squash merge for linear history.
+- Resolved review conversations. Both merge commits and squash merges are allowed;
+  choose either method when merging a PR.
 - No direct pushes, force pushes, or branch deletion, including by administrators;
   no bypass actors are configured.
 
 Auto-merge is disabled. After the required checks pass, merge the PR manually using
-a squash merge. Merged feature branches are deleted automatically.
+either a merge commit or a squash merge. Merged feature branches are deleted
+automatically.
 
 The desired GitHub ruleset is tracked in `.github/main-ruleset.json`. This file is a
 configuration record; GitHub enforces the remote rule, not the file itself. To create
