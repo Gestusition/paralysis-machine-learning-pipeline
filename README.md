@@ -66,8 +66,8 @@ repository template. `main` requires:
 - No direct pushes, force pushes, or branch deletion, including by administrators;
   no bypass actors are configured.
 
-Auto-merge is available: enable it on a PR to merge automatically after its required
-checks pass. Merged feature branches are deleted automatically.
+Auto-merge is disabled. After the required checks pass, merge the PR manually using
+a squash merge. Merged feature branches are deleted automatically.
 
 The desired GitHub ruleset is tracked in `.github/main-ruleset.json`. This file is a
 configuration record; GitHub enforces the remote rule, not the file itself. To create
