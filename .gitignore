@@ -1,0 +1,30 @@
+# Python environments, caches and packaging
+.venv*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+junit*.xml
+build/
+dist/
+
+# Local configuration and ML outputs
+.env
+.env.*
+!.env.example
+data/
+artifacts/
+models/
+mlruns/
+.ipynb_checkpoints/
+
+# Editors and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
