@@ -60,15 +60,14 @@ Application/server deployment can be added when a runtime and destination exist.
 Create a feature branch, commit your changes, push it, and open a PR using the
 repository template. `main` requires:
 
-- A PR with one approving review; new pushes dismiss stale approvals and the most
-  recent push must be approved by someone other than its pusher.
+- A PR; approving reviews and approval by another person are not required.
 - Passing `CI` from GitHub Actions, with the branch up to date with `main`.
 - Resolved review conversations and a squash merge for linear history.
 - No direct pushes, force pushes, or branch deletion, including by administrators;
   no bypass actors are configured.
 
 Auto-merge is available: enable it on a PR to merge automatically after its required
-review and checks pass. Merged feature branches are deleted automatically.
+checks pass. Merged feature branches are deleted automatically.
 
 The desired GitHub ruleset is tracked in `.github/main-ruleset.json`. This file is a
 configuration record; GitHub enforces the remote rule, not the file itself. To create
