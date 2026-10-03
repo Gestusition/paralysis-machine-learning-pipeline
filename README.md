@@ -1,1 +1,83 @@
-# paralysis-machine-learning-pipeline
+# Paralysis machine learning pipeline
+
+Python project foundation with automated tests, CI, package delivery, and a PR-only
+development workflow. Model training and data processing are not implemented yet.
+
+## Development
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
+```sh
+uv sync --locked
+uv run --frozen pytest --cov --cov-report=term-missing
+uv run --frozen ruff check .
+uv run --frozen ruff format --check .
+uv build --no-sources
+```
+
+Python 3.12 is the development default; CI tests Python 3.12 and 3.13.
+Dependencies are pinned in `uv.lock`. Add dependencies with `uv add` (or
+`uv add --dev`) and commit both `pyproject.toml` and `uv.lock`.
+
+Use `src/paralysis_pipeline/` for application code and `tests/` for tests.
+The initial test verifies the installed distribution can expose its public package
+and version. CI repeats it against the built wheel in an isolated environment and
+against a wheel rebuilt from the source distribution.
+
+As pipeline components are implemented, add behavioral tests for input schema and
+missing values, train/test separation and leakage, preprocessing fitted on training
+data only, seeded reproducibility, and evaluation metrics. Use small synthetic
+fixtures; do not require downloading private datasets or running full training in
+the default suite. The 90% branch coverage requirement is an infrastructure gate;
+initial smoke-test coverage does not establish model correctness.
+
+## CI and delivery
+
+Every PR targeting `main` and every push to `main` runs:
+
+1. Ruff lint and format checks with a locked dependency installation.
+2. Pytest on Python 3.12 and 3.13, with at least 90% branch coverage.
+3. Wheel and source distribution builds plus isolated installation smoke tests.
+4. A single required `CI` check that fails if any validation job fails or is skipped.
+
+Reports and package artifacts are retained for 14 days. No path filters skip the
+required workflow. Actions are pinned to commit SHAs; Dependabot checks Python and
+Action dependencies weekly.
+
+After successful validation of a push to `main`, the same workflow automatically
+publishes the exact validated wheel, source archive, and SHA-256 checksums as a
+GitHub prerelease. Versions are generated from the stable project version and the
+workflow run number, for example `0.1.0.dev12` / `v0.1.0.dev12`. Keep the version in
+`pyproject.toml` a stable base version. Re-running a workflow reuses its release tag.
+PRs and manual workflow runs never publish releases. No extra release secret is
+needed; only the release job receives `contents: write`.
+
+Delivery currently means publishing Python package artifacts to GitHub Releases.
+Application/server deployment can be added when a runtime and destination exist.
+
+## Pull requests and main protection
+
+Create a feature branch, commit your changes, push it, and open a PR using the
+repository template. `main` requires:
+
+- A PR with one approving review; new pushes dismiss stale approvals and the most
+  recent push must be approved by someone other than its pusher.
+- Passing `CI` from GitHub Actions, with the branch up to date with `main`.
+- Resolved review conversations and a squash merge for linear history.
+- No direct pushes, force pushes, or branch deletion, including by administrators;
+  no bypass actors are configured.
+
+Auto-merge is available: enable it on a PR to merge automatically after its required
+review and checks pass. Merged feature branches are deleted automatically.
+
+The desired GitHub ruleset is tracked in `.github/main-ruleset.json`. This file is a
+configuration record; GitHub enforces the remote rule, not the file itself. To create
+the rule on a new repository with an authenticated administrator account:
+
+```sh
+gh api --method POST repos/OWNER/REPO/rulesets --input .github/main-ruleset.json
+```
+
+For an existing ruleset use `PUT repos/OWNER/REPO/rulesets/RULESET_ID` instead of
+creating a duplicate. Repository administrators can still change GitHub settings;
+the configured rule gives them no push bypass while active.
