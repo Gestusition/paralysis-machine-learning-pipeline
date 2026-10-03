@@ -2,6 +2,29 @@
 
 Describe the problem and the resulting behavior.
 
+## Type
+
+- [ ] Bug fix
+- [ ] New feature
+- [ ] Refactor (no functional changes)
+- [ ] Tests
+- [ ] Documentation
+- [ ] CI / Infrastructure
+- [ ] Tooling / Dependencies
+- [ ] Other (explain in Summary)
+
+## Scope
+
+- [ ] Data ingestion, schema, or dataset splits
+- [ ] Preprocessing or feature engineering
+- [ ] Model training
+- [ ] Evaluation or metrics
+- [ ] Inference or pipeline orchestration
+- [ ] Tests
+- [ ] CI / CD / configuration
+- [ ] Tooling / Dependencies
+- [ ] Documentation
+
 ## Changes
 
 -
