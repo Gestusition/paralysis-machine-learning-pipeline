@@ -3,6 +3,47 @@
 Python project foundation with automated tests, CI, package delivery, and a PR-only
 development workflow. Model training and data processing are not implemented yet.
 
+## Team responsibilities
+
+| Team Member | Main Responsibility | Suggested Modules |
+|---|---|---|
+| **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` |
+| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` |
+| **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` |
+
+### Kıraç — Models and pipeline
+
+- Implement baseline models and training workflows using Davut's data splits.
+- Tune model parameters and evaluate performance.
+- Connect data preparation, training, evaluation, and reporting.
+- Write pipeline integration tests.
+
+### Davut — Dataset and preprocessing
+
+- Find a suitable dataset and document its source, license, and limitations.
+- Implement data loading and schema/label validation.
+- Define and implement the training/test split and validation strategy.
+- Implement preprocessing appropriate to the dataset.
+- Ensure preprocessing learns only from training data.
+- Write tests for data loading, preprocessing, and data splitting.
+
+### Arda — Article and reporting
+
+- Write the article using the team's methodology and verified experiment results.
+- Implement a small module that reads evaluation outputs.
+- Generate model comparison tables and charts for the article.
+- Maintain the existing CI workflow and keep documented verification commands up to date.
+- Write focused tests for the reporting module.
+
+### Shared agreements
+
+- Each member writes tests for their own modules.
+- Agree on module inputs and outputs before implementation.
+- Use reproducible experiment settings and recorded random seeds.
+- Keep test data separate from training and parameter tuning.
+- Reporting uses the outputs produced by the evaluation module.
+- Submit changes through pull requests; merge manually after CI passes.
+
 ## Development
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
