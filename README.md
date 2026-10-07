@@ -3,6 +3,46 @@
 Python project foundation with automated tests, CI, package delivery, and a PR-only
 development workflow. Model training and data processing are not implemented yet.
 
+## Team responsibilities
+
+| Team Member | Main Responsibility | Suggested Modules |
+|---|---|---|
+| **Kıraç** | Model development, evaluation, pipeline integration, and CI maintenance | `train.py`, `evaluate.py`, `pipeline.py` |
+| **Davut** | Dataset discovery, data loading, validation, and preprocessing | `data.py`, `preprocessing.py` |
+| **Arda** | Article writing and a small results-reporting module | `reporting.py` |
+
+### Kıraç — Models and pipeline
+
+- Define the training/test split and validation strategy.
+- Implement baseline models and training workflows.
+- Tune model parameters and evaluate performance.
+- Connect data preparation, training, evaluation, and reporting.
+- Maintain CI and write pipeline integration tests.
+
+### Davut — Dataset and preprocessing
+
+- Find a suitable dataset and document its source, license, and limitations.
+- Implement data loading and schema/label validation.
+- Implement preprocessing appropriate to the dataset.
+- Ensure preprocessing learns only from training data.
+- Write tests for data loading and preprocessing.
+
+### Arda — Article and reporting
+
+- Write the article using the team's methodology and verified experiment results.
+- Implement a small module that reads evaluation outputs.
+- Generate model comparison tables and charts for the article.
+- Write focused tests for the reporting module.
+
+### Shared agreements
+
+- Each member writes tests for their own modules.
+- Agree on module inputs and outputs before implementation.
+- Use reproducible experiment settings and recorded random seeds.
+- Keep test data separate from training and parameter tuning.
+- Reporting uses the outputs produced by the evaluation module.
+- Submit changes through pull requests; merge manually after CI passes.
+
 ## Development
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
