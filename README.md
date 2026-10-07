@@ -7,31 +7,32 @@ development workflow. Model training and data processing are not implemented yet
 
 | Team Member | Main Responsibility | Suggested Modules |
 |---|---|---|
-| **Kıraç** | Model development, evaluation, pipeline integration, and CI maintenance | `train.py`, `evaluate.py`, `pipeline.py` |
-| **Davut** | Dataset discovery, data loading, validation, and preprocessing | `data.py`, `preprocessing.py` |
-| **Arda** | Article writing and a small results-reporting module | `reporting.py` |
+| **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` |
+| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` |
+| **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` |
 
 ### Kıraç — Models and pipeline
 
-- Define the training/test split and validation strategy.
-- Implement baseline models and training workflows.
+- Implement baseline models and training workflows using Davut's data splits.
 - Tune model parameters and evaluate performance.
 - Connect data preparation, training, evaluation, and reporting.
-- Maintain CI and write pipeline integration tests.
+- Write pipeline integration tests.
 
 ### Davut — Dataset and preprocessing
 
 - Find a suitable dataset and document its source, license, and limitations.
 - Implement data loading and schema/label validation.
+- Define and implement the training/test split and validation strategy.
 - Implement preprocessing appropriate to the dataset.
 - Ensure preprocessing learns only from training data.
-- Write tests for data loading and preprocessing.
+- Write tests for data loading, preprocessing, and data splitting.
 
 ### Arda — Article and reporting
 
 - Write the article using the team's methodology and verified experiment results.
 - Implement a small module that reads evaluation outputs.
 - Generate model comparison tables and charts for the article.
+- Maintain the existing CI workflow and keep documented verification commands up to date.
 - Write focused tests for the reporting module.
 
 ### Shared agreements
