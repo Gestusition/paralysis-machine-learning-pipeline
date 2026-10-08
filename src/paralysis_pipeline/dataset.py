@@ -239,8 +239,16 @@ def peak_rss_bytes() -> int:
 
         counters = _Counters()
         counters.cb = ctypes.sizeof(counters)
-        process = ctypes.windll.kernel32.GetCurrentProcess()
-        ctypes.windll.psapi.GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        get_process = kernel32.GetCurrentProcess
+        get_process.argtypes = []
+        get_process.restype = wintypes.HANDLE
+        get_memory = psapi.GetProcessMemoryInfo
+        get_memory.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Counters), wintypes.DWORD]
+        get_memory.restype = wintypes.BOOL
+        if not get_memory(get_process(), ctypes.byref(counters), counters.cb):
+            raise ctypes.WinError(ctypes.get_last_error())
         return int(counters.PeakWorkingSetSize)
     import resource
 

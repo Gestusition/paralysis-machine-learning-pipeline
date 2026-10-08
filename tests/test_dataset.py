@@ -3,6 +3,7 @@ from __future__ import annotations
 import pickle
 import random
 import shutil
+import sys
 from pathlib import Path
 
 import h5py
@@ -209,3 +210,27 @@ def test_workflow_cli_reports_whole_process_memory(built: Path, capsys) -> None:
     report = dataset_module.run_workflow(built, 8, 1, 1, "chronological", log=[].append)
     assert report["train"] > 0 and report["test"] > 0
     assert report["epoch_rss_mib"] >= report["baseline_rss_mib"] > 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows process-memory API")
+def test_peak_rss_windows_reports_api_failure(monkeypatch) -> None:
+    import ctypes
+    from types import SimpleNamespace
+
+    from paralysis_pipeline.dataset import peak_rss_bytes
+
+    original_win_dll = ctypes.WinDLL
+
+    def fail_get_memory(*args):
+        ctypes.set_last_error(5)
+        return 0
+
+    def library(name, **kwargs):
+        if name == "psapi":
+            return SimpleNamespace(GetProcessMemoryInfo=fail_get_memory)
+        return original_win_dll(name, **kwargs)
+
+    monkeypatch.setattr(ctypes, "WinDLL", library)
+    with pytest.raises(OSError) as error:
+        peak_rss_bytes()
+    assert error.value.winerror == 5
