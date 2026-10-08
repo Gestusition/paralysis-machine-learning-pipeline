@@ -107,8 +107,12 @@ pinned values:
   restarts.
 - A corrupt file is deleted and never used.
 - Each archive is verified again before extraction, unpacked with path-traversal and
-  file-count checks, then moved into place with a `.complete` marker.
-- A rerun skips anything already set up.
+  file-count checks, then moved into place.
+- The `.complete` marker records every extracted file's path, size and SHA-256.
+- **Every run re-verifies the installed files** against that record. If a file is
+  missing, truncated or modified, the folder is rebuilt from the verified archive (the
+  archive is downloaded again if it is gone). If the result still fails verification,
+  the command exits with an error. A broken install is never reported as ready.
 
 The repository is private, so the downloader needs GitHub credentials: it reads
 `GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token`.
@@ -155,6 +159,13 @@ commit `cb4cd8d`, against the real private `data-v1` release:
   verified and extracted.
 - **Corruption:** after both `full/.complete` and the archive were corrupted, the rerun
   downloaded again and repaired the setup.
+- **Integrity of the extracted files** (commit `8eb8543`):
+  - Rerunning an intact install re-hashed all 45 files in 1.0 s, with 49 MiB peak RSS.
+  - After one file was deleted and one byte of another changed (same size), the run
+    reported `installation damaged (content changed: t15.2023.10.13.h5); repairing` and
+    rebuilt the folder from the local archive in 3.7 s, with 54 MiB peak RSS.
+  - With the archive also deleted, the run downloaded it again and repaired.
+  - The final rerun reported `45 files verified`.
 
 `B2T25_LIVE=1 uv run pytest -m network` checks the manifest against the live release:
 names, sizes and GitHub's SHA-256 digests.
