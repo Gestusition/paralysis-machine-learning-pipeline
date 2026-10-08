@@ -3,7 +3,13 @@ import json
 import pytest
 import torch
 
-from paralysis_pipeline.evaluate import edit_counts, greedy_decode, summarize, write_evaluation
+from paralysis_pipeline.evaluate import (
+    edit_counts,
+    greedy_decode,
+    paired_session_bootstrap,
+    summarize,
+    write_evaluation,
+)
 
 
 @pytest.mark.parametrize(
@@ -42,3 +48,27 @@ def test_corpus_per_not_average_trial_per_and_reporting(tmp_path):
     for invalid in ([], records + records, [{"trial_id": "a", "n_reference": 0}]):
         with pytest.raises(ValueError):
             summarize(invalid)
+
+
+def test_paired_bootstrap_alignment_cluster_and_reproducibility():
+    first = [
+        {
+            "trial_id": str(i),
+            "session": f"session{i // 2}",
+            "reference": [1, 2],
+            "n_reference": 2,
+            **edit_counts([1, 2], [1]),
+        }
+        for i in range(6)
+    ]
+    second = [r | edit_counts([1, 2], [1, 2]) for r in reversed(first)]
+    result = paired_session_bootstrap(first, second, resamples=100)
+    assert result["delta_per"] == -0.5 and result["ci95"] == [-0.5, -0.5]
+    assert result["n_sessions"] == 3 and result["cluster"] == "session"
+    assert result == paired_session_bootstrap(first, second, resamples=100)
+    with pytest.raises(ValueError, match="identical"):
+        paired_session_bootstrap(first, second[:-1])
+    with pytest.raises(ValueError, match="references"):
+        paired_session_bootstrap(first, [second[0] | {"reference": [2, 1]}, *second[1:]])
+    with pytest.raises(ValueError, match="positive"):
+        paired_session_bootstrap(first, second, resamples=0)

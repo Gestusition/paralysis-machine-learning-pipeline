@@ -132,6 +132,13 @@ Each model produces:
 | `predictions.jsonl` | One record per `trial_id`, with `session`, `bin_ms`, reference/hypothesis class IDs, reference length and edit counts |
 | `comparison.json` | Frozen checkpoint digests, test IDs, protocol and completion status |
 
+`comparison.json` also reports paired PER differences against the first supplied run,
+with a seeded 2,000-resample percentile 95% interval. Bootstrap sampling uses whole
+sessions, preserving within-session trial dependence. Negative differences favor the
+candidate. This describes session-sampling uncertainty for T15; it does not estimate
+between-participant variability or establish clinical generalization. The three-session
+compaction interval has especially limited independent sampling units.
+
 PER includes class 40 (word boundary) and can exceed 1 with insertions. It is a
 reference-token-weighted corpus metric, not an unweighted mean of sentence PERs.
 Class 0 is blank; repeated predictions collapse before blanks are removed. CTC loss

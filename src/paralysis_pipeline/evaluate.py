@@ -4,6 +4,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch import Tensor
 
@@ -61,6 +62,49 @@ def summarize(records: Sequence[dict]) -> dict:
         "n_reference": tokens,
         **counts,
         "per": counts["errors"] / tokens,
+    }
+
+
+def paired_session_bootstrap(
+    baseline: Sequence[dict],
+    candidate: Sequence[dict],
+    *,
+    resamples: int = 2000,
+    seed: int = 0,
+) -> dict:
+    """Paired corpus-PER difference; resample sessions, preserving within-day dependence.
+
+    Negative differences favor the candidate. This quantifies session sampling
+    uncertainty for this participant, not participant-level clinical generalization.
+    """
+    summarize(baseline)
+    summarize(candidate)
+    if resamples < 1:
+        raise ValueError("resamples must be positive")
+    first = {r["trial_id"]: r for r in baseline}
+    second = {r["trial_id"]: r for r in candidate}
+    if first.keys() != second.keys():
+        raise ValueError("paired comparison needs identical trial IDs")
+    groups = {}
+    for tid, record in first.items():
+        other = second[tid]
+        if (record["reference"], record["session"]) != (other["reference"], other["session"]):
+            raise ValueError("paired comparison references/sessions differ")
+        group = groups.setdefault(record["session"], np.zeros(3, dtype=np.int64))
+        group += [record["errors"], other["errors"], record["n_reference"]]
+    values = np.stack([groups[s] for s in sorted(groups)])
+    rng = np.random.default_rng(seed)
+    sampled = values[rng.integers(len(values), size=(resamples, len(values)))].sum(axis=1)
+    differences = (sampled[:, 1] - sampled[:, 0]) / sampled[:, 2]
+    total = values.sum(axis=0)
+    lower, upper = np.quantile(differences, [0.025, 0.975])
+    return {
+        "delta_per": float((total[1] - total[0]) / total[2]),
+        "ci95": [float(lower), float(upper)],
+        "resamples": resamples,
+        "seed": seed,
+        "cluster": "session",
+        "n_sessions": len(values),
     }
 
 

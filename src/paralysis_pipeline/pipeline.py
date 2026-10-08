@@ -16,7 +16,7 @@ from pathlib import Path
 import h5py
 
 from paralysis_pipeline.dataset import CompactDataset
-from paralysis_pipeline.evaluate import evaluate, write_evaluation
+from paralysis_pipeline.evaluate import evaluate, paired_session_bootstrap, write_evaluation
 from paralysis_pipeline.model import ModelConfig
 from paralysis_pipeline.representations import open_dataset
 from paralysis_pipeline.split import TrialRef, check_no_leakage
@@ -228,7 +228,7 @@ def compare(
         out.mkdir(parents=True, exist_ok=False)
         ledger_path = out / "comparison.json"
         ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
-        results = {}
+        results, baseline_records, paired = {}, None, {}
         for run, (model, vocab, scaler, payload), dataset, provenance in zip(
             runs, checkpoints, datasets, provenances, strict=True
         ):
@@ -246,7 +246,16 @@ def compare(
             }
             write_evaluation(out / run.name, metrics, records)
             results[run.name] = metrics
-        ledger |= {"status": "complete", "results": results}
+            if baseline_records is None:
+                baseline_records = records
+            else:
+                paired[run.name] = paired_session_bootstrap(baseline_records, records)
+        ledger |= {
+            "status": "complete",
+            "results": results,
+            "paired_against": runs[0].name,
+            "paired_session_bootstrap": paired,
+        }
         ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
         return ledger
 
