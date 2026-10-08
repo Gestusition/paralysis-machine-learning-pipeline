@@ -2,7 +2,8 @@
 
 Python project foundation with automated tests, CI, package delivery, and a PR-only
 development workflow. The dataset layer (loading, validation, splits and preprocessing)
-is in place (Davut's part). Model training, evaluation and reporting are not implemented yet.
+is in place (Davut's part). Kıraç's model training, evaluation and pipeline integration
+are implemented; article writing and the reporting module remain Arda's part.
 
 **Research topic:** "paralysis-machine-learning-pipeline with neuralink benefits noval model and article".
 The project asks what implanted, Neuralink-style brain–computer interfaces can do for
@@ -49,16 +50,23 @@ README has the details: *Setting up the data* and *Training on the full dataset*
 
 | Team Member | Main Responsibility | Suggested Modules | Status |
 |---|---|---|---|
-| **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` | Open |
-| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Implemented, in review ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)); compaction-effect experiment pending with Kıraç |
+| **Kıraç** | Model development, evaluation, and pipeline integration | `model.py`, `train.py`, `evaluate.py`, `pipeline.py` | Implemented; [model and experiment guide](docs/model-method.md) |
+| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Implemented ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)); compaction experiment belongs to Kıraç |
 | **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
 
 ### Kıraç  Models and pipeline
 
-- Implement baseline models and training workflows using Davut's data splits.
-- Tune model parameters and evaluate performance.
-- Connect data preparation, training, evaluation, and reporting.
-- Write pipeline integration tests.
+- [x] Implement a freshly trained GRU baseline and the proposed ASG-CTC model using Davut's splits.
+- [x] Implement validation-only tuning and checkpoint selection, greedy CTC decoding and corpus PER.
+- [x] Connect lazy data preparation, seeded training, frozen final comparisons and trial-level reporting outputs.
+- [x] Write integration tests for leakage controls, checkpoint restore, exact interrupted-run resume,
+  chronology, representation comparisons and known-signal learning.
+
+ASG-CTC combines array/type group weighting, session adaptation and causal multiscale
+temporal convolution at stride 1. It is a research candidate; scientific novelty and
+superiority require evidence. See the [architecture and evaluation guide](docs/model-method.md)
+for the prior-work comparison, reproducible commands, artifact schema and claim boundaries.
+The existing compact installation and review-only mini GRU checkpoint are preserved.
 
 What you need from the dataset layer:
 
@@ -94,9 +102,9 @@ Agreed interface: evaluation outputs should carry `trial_id` so they can be join
 
 ### Davut  Dataset and preprocessing
 
-**Status:** every assigned task below is implemented in
-[PR #9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9), which is
-under review. The team's data is in
+**Status:** every assigned task below is implemented in merged
+[PR #9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9).
+The team's data is in
 [`datasets/b2t25/`](datasets/b2t25/README.md), and the large files are in the
 [`data-v1` release](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1).
 
