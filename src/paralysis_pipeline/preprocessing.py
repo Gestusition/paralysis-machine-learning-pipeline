@@ -85,14 +85,15 @@ class SessionStandardizer:
     def fitted_sessions(self) -> frozenset[str]:
         return frozenset(self._sessions)
 
-    def fit(self, train_trials: Sequence[Trial]) -> SessionStandardizer:
-        if not train_trials:
-            raise ValueError("cannot fit on an empty training set")
+    def fit(self, train_trials: Iterable[Trial]) -> SessionStandardizer:
+        """Fit from training trials; any iterable works, so trials can be streamed lazily."""
         sessions: dict[str, _Moments] = {}
         pooled = _Moments()
         for trial in train_trials:
             sessions.setdefault(trial.session, _Moments()).add(trial.features)
             pooled.add(trial.features)
+        if pooled.count == 0:
+            raise ValueError("cannot fit on an empty training set")
         self._sessions = {s: m.stats(self.min_std) for s, m in sessions.items()}
         self._pooled = pooled.stats(self.min_std)
         return self
@@ -141,7 +142,12 @@ class SessionVocabulary:
 
     @classmethod
     def from_trials(cls, trials: Iterable[Trial], unseen: str = "error") -> SessionVocabulary:
-        return cls(tuple(sorted({t.session for t in trials})), unseen)
+        return cls.from_sessions((t.session for t in trials), unseen)
+
+    @classmethod
+    def from_sessions(cls, sessions: Iterable[str], unseen: str = "error") -> SessionVocabulary:
+        """Build a sorted vocabulary from session names (e.g. a lazy index, no features)."""
+        return cls(tuple(sorted(set(sessions))), unseen)
 
     @property
     def size(self) -> int:
