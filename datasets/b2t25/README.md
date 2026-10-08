@@ -3,7 +3,11 @@
 This folder is the team's single entry point to the data. It holds everything needed to
 train, evaluate and report on speech decoding from intracortical neural signals, and it
 is small enough to live in the repository. The full compact dataset and the pretrained
-baseline are published as GitHub release assets (tag `data-v1`).
+baseline are published as GitHub release assets (tag
+[`data-v1`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1)).
+
+**Status:** complete. Built and documented by Davut as the dataset, preprocessing and
+splitting owner. Every Davut task in the main [README](../../README.md) is done.
 
 ## Why this dataset fits the project
 

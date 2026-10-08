@@ -2,7 +2,7 @@
 
 Python project foundation with automated tests, CI, package delivery, and a PR-only
 development workflow. The dataset layer (loading, validation, splits and preprocessing)
-is implemented. Model training, evaluation and reporting are not implemented yet.
+is complete (Davut's part). Model training, evaluation and reporting are not implemented yet.
 
 **Research topic:** "paralysis-machine-learning-pipeline with neuralink benefits noval model and article".
 The project asks what implanted, Neuralink-style brain–computer interfaces can do for
@@ -29,11 +29,11 @@ trials = load_compact("datasets/b2t25/mini")  # or datasets/b2t25/full after dow
 
 ## Team responsibilities
 
-| Team Member | Main Responsibility | Suggested Modules |
-|---|---|---|
-| **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` |
-| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` |
-| **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` |
+| Team Member | Main Responsibility | Suggested Modules | Status |
+|---|---|---|---|
+| **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` | Open |
+| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` | **Completed** ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)) |
+| **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
 
 ### Kıraç  Models and pipeline
 
@@ -60,6 +60,11 @@ Agreed interface: evaluation outputs should carry `trial_id` so they can be join
 `metadata/trials.csv` (post-implant day, corpus) for reporting.
 
 ### Davut  Dataset and preprocessing
+
+**Status: completed.** Every Davut task below is done and delivered in
+[PR #9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9). The team's data is in
+[`datasets/b2t25/`](datasets/b2t25/README.md), and the large files are in the
+[`data-v1` release](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1).
 
 - [x] Find a suitable dataset and document its source, license, and limitations.
   See [`datasets/b2t25/README.md`](datasets/b2t25/README.md) (Dryad, CC0, Card et al. 2024).
