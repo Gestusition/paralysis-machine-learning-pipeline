@@ -92,6 +92,22 @@ The CPU integration test verifies exact weights against uninterrupted training. 
 configurations or inputs are rejected. Resume cannot recover optimizer state from older
 `best.pt`-only checkpoints.
 
+Independent processes can execute disjoint registered runs in an existing experiment:
+
+```sh
+uv run --frozen python -m paralysis_pipeline.pipeline train --config experiments/standard.json --out artifacts/standard --resume --only asg-lr0.001
+uv run --frozen python -m paralysis_pipeline.pipeline train --config experiments/standard.json --out artifacts/standard --resume --only asg-lr0.003
+uv run --frozen python -m paralysis_pipeline.pipeline select --config experiments/standard.json --out artifacts/standard
+```
+
+Use the same device as the saved run (add `--device cuda` for CUDA workers). Each
+worker reads the unchanged saved plan and writes only its registered run directory.
+An OS-backed file lock rejects simultaneous writers for the same run and releases on
+process termination. Workers leave global selection pending. Run `select` after all
+workers finish: it rejects missing results, changed plans, inconsistent checkpoint
+metrics/configurations or mismatched split membership before publishing validation-only
+selection. The ordinary sequential command performs this collection automatically.
+
 Default uv installation uses the official CPU index (PyPI on macOS).
 The development group includes PyTorch for model tests. Standalone package users who
 need the model modules should install the `training` extra; core dataset/package users

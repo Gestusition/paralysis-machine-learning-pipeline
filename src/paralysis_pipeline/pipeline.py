@@ -14,6 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import h5py
+from filelock import FileLock
 
 from paralysis_pipeline.dataset import CompactDataset
 from paralysis_pipeline.evaluate import evaluate, paired_session_bootstrap, write_evaluation
@@ -97,6 +98,7 @@ def train_plan(
     device: str | None = None,
     *,
     resume: bool = False,
+    only: list[str] | None = None,
 ) -> dict:
     plan = json.loads(config_path.read_text(encoding="utf-8"))
     protocol = plan.get("protocol", "standard")
@@ -108,6 +110,10 @@ def train_plan(
         or any(not n or Path(n).name != n or n in (".", "..") for n in names)
     ):
         raise ValueError("run names must be unique single directory names")
+    if only is not None:
+        if not resume or not only or len(set(only)) != len(only) or not set(only) <= set(names):
+            raise ValueError("worker selection requires --resume and unique registered run names")
+        runs = [r for r in runs if r["name"] in only]
     parsed = [
         (
             r["name"],
@@ -142,36 +148,70 @@ def train_plan(
                 raise ValueError("cannot resume a changed experiment plan")
         else:
             out.mkdir(parents=True, exist_ok=False)
-        (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+            (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         summaries = {}
         for run, (name, model, training) in zip(runs, parsed, strict=True):
             kind = run.get("representation", plan.get("representation", "compact80"))
             dataset, provenance = datasets[kind], provenances[kind]
             print(f"Training {name}: {asdict(model)}", flush=True)
-            summaries[name] = train(
-                dataset,
-                train_ids,
-                val_ids,
-                out / name,
-                model,
-                training,
-                provenance,
-                resume=resume and (out / name / "last.pt").exists(),
-            )
-        # Select one configuration within each declared comparison family, using val only.
-        families = {}
-        for run in runs:
-            family = run.get("family", run["name"])
-            current = families.get(family)
-            if current is None or summaries[run["name"]]["val_per"] < summaries[current]["val_per"]:
-                families[family] = run["name"]
-        result = {
-            "selected": families,
-            "runs": summaries,
-            "selection_metric": "validation corpus PER",
-        }
-        (out / "selection.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-        return result
+            with FileLock(str(out / f".{name}.training.lock"), timeout=0):
+                summaries[name] = train(
+                    dataset,
+                    train_ids,
+                    val_ids,
+                    out / name,
+                    model,
+                    training,
+                    provenance,
+                    resume=resume and (out / name / "last.pt").exists(),
+                )
+        if only is not None:
+            return {"runs": summaries, "selection_pending": True}
+        return select_plan(config_path, out)
+
+
+def select_plan(config_path: Path, out: Path) -> dict:
+    """Collect completed worker runs; select on validation only, after every run exists."""
+    plan = json.loads(config_path.read_text(encoding="utf-8"))
+    if json.loads((out / "plan.json").read_text(encoding="utf-8")) != plan:
+        raise ValueError("selection plan differs from saved experiment")
+    summaries, families, membership = {}, {}, None
+    for run in plan["runs"]:
+        name = run["name"]
+        if Path(name).name != name or name in (".", ".."):
+            raise ValueError("invalid registered run name")
+        summary = json.loads((out / name / "summary.json").read_text(encoding="utf-8"))
+        _, _, _, checkpoint = load_checkpoint(out / name / "best.pt")
+        expected = asdict(TrainConfig(**run.get("training", {})))
+        actual = summary["train_config"].copy()
+        expected.pop("device")
+        actual.pop("device")
+        if (
+            summary["model_config"] != asdict(ModelConfig(**run.get("model", {})))
+            or expected != actual
+            or summary["val_per"] != checkpoint["val_metrics"]["per"]
+            or summary["provenance"] != checkpoint["provenance"]
+        ):
+            raise ValueError("run summary/checkpoint differs from the registered configuration")
+        identity = (
+            summary["train_ids_sha256"],
+            summary["val_ids_sha256"],
+            summary["provenance"]["splits_sha256"],
+            summary["provenance"]["protocol"],
+        )
+        if membership is not None and identity != membership:
+            raise ValueError("worker runs have different split membership")
+        membership = identity
+        summaries[name] = summary
+        family = run.get("family", name)
+        current = families.get(family)
+        if current is None or summary["val_per"] < summaries[current]["val_per"]:
+            families[family] = name
+    result = {"selected": families, "runs": summaries, "selection_metric": "validation corpus PER"}
+    temporary = out / "selection.json.tmp"
+    temporary.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(out / "selection.json")
+    return result
 
 
 def compare(
@@ -268,6 +308,14 @@ def main(argv: list[str] | None = None) -> None:
     training.add_argument("--out", type=Path, required=True)
     training.add_argument("--device", choices=("cpu", "cuda"))
     training.add_argument("--resume", action="store_true")
+    training.add_argument(
+        "--only", nargs="+", help="registered run names for this independent worker"
+    )
+    selection = commands.add_parser(
+        "select", help="collect completed workers; select using val only"
+    )
+    selection.add_argument("--config", type=Path, required=True)
+    selection.add_argument("--out", type=Path, required=True)
     testing = commands.add_parser("compare", help="freeze a final, paired test comparison")
     testing.add_argument("--runs", type=Path, nargs="+", required=True)
     testing.add_argument("--data", type=Path, default=Path("datasets/b2t25/full"))
@@ -281,7 +329,9 @@ def main(argv: list[str] | None = None) -> None:
     testing.add_argument("--sessions", nargs="+")
     args = parser.parse_args(argv)
     if args.command == "train":
-        result = train_plan(args.config, args.out, args.device, resume=args.resume)
+        result = train_plan(args.config, args.out, args.device, resume=args.resume, only=args.only)
+    elif args.command == "select":
+        result = select_plan(args.config, args.out)
     else:
         result = compare(
             args.runs,

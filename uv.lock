@@ -230,12 +230,14 @@ dependencies = [
 
 [package.optional-dependencies]
 training = [
+    { name = "filelock" },
     { name = "torch", version = "2.10.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.10.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "filelock" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -245,6 +247,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "filelock", marker = "extra == 'training'", specifier = ">=4,<5" },
     { name = "h5py", specifier = ">=3.14,<4" },
     { name = "numpy", specifier = ">=2.3,<3" },
     { name = "torch", marker = "sys_platform == 'darwin' and extra == 'training'", specifier = "==2.10.0" },
@@ -254,6 +257,7 @@ provides-extras = ["training"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "filelock", specifier = ">=4,<5" },
     { name = "pytest", specifier = ">=8.3,<10" },
     { name = "pytest-cov", specifier = ">=6,<8" },
     { name = "ruff", specifier = ">=0.12,<1" },

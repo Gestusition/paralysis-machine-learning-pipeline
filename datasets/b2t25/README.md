@@ -67,8 +67,8 @@ These are useful context for the article's discussion of patient benefit:
 - **Already normalised:** each feature is z-scored online against the preceding 20
   trials. Raw firing rates are not available.
 - **Compact format is lossy** in two separate ways: lower time resolution (80 ms) and
-  int8 quantisation. See *Compaction effects*. Its effect on decoding accuracy has not
-  been measured yet.
+  int8 quantisation. See *Compaction effects*. A development-subset pilot is measured;
+  full-dataset accuracy preservation remains unverified.
 - **Uneven coverage:** early sessions use small vocabularies (`50-Word`, `Freq words`).
   Later sessions mostly use Switchboard sentences. There is a gap between July 2024 and
   January 2025.

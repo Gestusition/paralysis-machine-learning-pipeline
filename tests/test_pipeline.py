@@ -199,3 +199,46 @@ def test_interrupted_training_resumes_with_identical_weights(experiment, tmp_pat
     path.write_text(json.dumps(altered))
     with pytest.raises(ValueError, match="changed experiment plan"):
         pipeline.train_plan(path, tmp_path / "resumed", resume=True)
+
+
+def test_independent_workers_cannot_collide_or_select_incomplete_runs(experiment, tmp_path):
+    from filelock import FileLock, Timeout
+
+    path, plan = experiment
+    first = plan["runs"][0]
+    first["training"]["epochs"] = 1
+    plan["runs"] = [first, first | {"name": "second"}]
+    path.write_text(json.dumps(plan))
+    root = tmp_path / "workers"
+    root.mkdir()
+    (root / "plan.json").write_text(json.dumps(plan))
+    for only, resume in ((["unknown"], True), (["asg", "asg"], True), (["asg"], False), ([], True)):
+        with pytest.raises(ValueError, match="worker selection"):
+            pipeline.train_plan(path, root, only=only, resume=resume)
+    with FileLock(str(root / ".asg.training.lock"), timeout=0):
+        with pytest.raises(Timeout):
+            pipeline.train_plan(path, root, only=["asg"], resume=True)
+    first_result = pipeline.train_plan(path, root, only=["asg"], resume=True)
+    assert first_result["selection_pending"] is True
+    assert not (root / "selection.json").exists()
+    with pytest.raises(FileNotFoundError):
+        pipeline.select_plan(path, root)
+    pipeline.train_plan(path, root, only=["second"], resume=True)
+    selected = pipeline.select_plan(path, root)
+    assert selected["selected"] == {"proposed": "asg"}
+    saved = json.loads((root / "second/summary.json").read_text())
+    saved["val_per"] = -1
+    (root / "second/summary.json").write_text(json.dumps(saved))
+    with pytest.raises(ValueError, match="summary/checkpoint"):
+        pipeline.select_plan(path, root)
+    plan["protocol"] = "chronological"
+    path.write_text(json.dumps(plan))
+    with pytest.raises(ValueError, match="selection plan"):
+        pipeline.select_plan(path, root)
+
+
+def test_cli_select(experiment, tmp_path, monkeypatch, capsys):
+    path, _ = experiment
+    monkeypatch.setattr(pipeline, "select_plan", lambda *args: {"selected": True})
+    pipeline.main(["select", "--config", str(path), "--out", str(tmp_path)])
+    assert '"selected": true' in capsys.readouterr().out
