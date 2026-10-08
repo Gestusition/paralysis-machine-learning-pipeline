@@ -1,15 +1,57 @@
 # Paralysis machine learning pipeline
 
 Python project foundation with automated tests, CI, package delivery, and a PR-only
-development workflow. Model training and data processing are not implemented yet.
+development workflow. The dataset layer (loading, validation, splits and preprocessing)
+is in place (Davut's part). Model training, evaluation and reporting are not implemented yet.
+
+**Research topic:** "paralysis-machine-learning-pipeline with neuralink benefits noval model and article".
+The project asks what implanted, Neuralink-style brain–computer interfaces can do for
+people with paralysis. We study this through speech decoding from intracortical motor
+cortex recordings of a participant with paralysis.
+
+## Dataset
+
+[`datasets/b2t25/`](datasets/b2t25/README.md) is the team's entry point to the data. It
+contains the Brain-to-Text '25 (BrainGate T15) metadata, train/val/test splits, a 3-session
+development subset, and documentation of the source, the CC0 license and the
+limitations. The full compact dataset (45 sessions, 9,498 labelled trials) and the
+pretrained RNN baseline are published as release assets under the `data-v1` tag. Their
+sizes and SHA-256 digests are pinned in `datasets/b2t25/manifest.json`.
+
+One command downloads and verifies the full dataset into `datasets/b2t25/full/` (needs
+`gh auth login` or `GH_TOKEN`; the same commands work in PowerShell):
+
+```sh
+uv run python -m paralysis_pipeline.download                                # full/
+uv run python -m paralysis_pipeline.download --include native20ms baseline  # optional
+```
+
+Train with lazy, split-aware access, so memory follows the batch, not the dataset:
+
+```python
+from paralysis_pipeline.dataset import CompactDataset
+from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary
+
+with CompactDataset("datasets/b2t25/full", "datasets/b2t25/splits/splits.csv") as ds:
+    train_ids = ds.ids("train")
+    vocab = SessionVocabulary.from_sessions(ds.sessions(train_ids))
+    scaler = SessionStandardizer().fit(ds.iter_trials(train_ids))
+    for batch in ds.iter_batches(train_ids, 32, vocab, scaler, shuffle=True, seed=0):
+        ...
+```
+
+`uv run python -m paralysis_pipeline.dataset --batch-size 32` runs this workflow on the
+downloaded data and prints whole-process peak RAM per stage. On macOS it peaked at
+452 MiB for a full epoch, while all features as float32 would take 4.00 GiB. The dataset
+README has the details: *Setting up the data* and *Training on the full dataset*.
 
 ## Team responsibilities
 
-| Team Member | Main Responsibility | Suggested Modules |
-|---|---|---|
-| **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` |
-| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` |
-| **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` |
+| Team Member | Main Responsibility | Suggested Modules | Status |
+|---|---|---|---|
+| **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` | Open |
+| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Implemented, in review ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)); compaction-effect experiment pending with Kıraç |
+| **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
 
 ### Kıraç  Models and pipeline
 
@@ -18,14 +60,84 @@ development workflow. Model training and data processing are not implemented yet
 - Connect data preparation, training, evaluation, and reporting.
 - Write pipeline integration tests.
 
+What you need from the dataset layer:
+
+| Need | Where |
+|---|---|
+| Download and verify the full dataset into the repo | `uv run python -m paralysis_pipeline.download` (pinned `manifest.json`) |
+| Trials for full training (lazy, split-aware, bounded memory) | `dataset.CompactDataset`: `ids(split)`, `iter_trials`, `iter_batches` |
+| Quick experiments on 3 sessions | `load_compact("datasets/b2t25/mini")` (eager, mini/debug only) |
+| Train / val / test assignment | `datasets/b2t25/splits/splits.csv` (`split_standard`) |
+| Long-term (months after implant) experiment | `split_chronological`: train before 2025; `calibration` and `test` from 2025 |
+| Per-session normalisation fitted on train only | `preprocessing.SessionStandardizer` |
+| Stable session → index mapping for day layers (save it with the model) | `preprocessing.SessionVocabulary` |
+| CTC batches (padding, lengths, session index) | `preprocessing.make_batch(trials, vocabulary)` |
+| CTC length headroom and maximum model time stride at 80 ms | `metadata/compaction_report.csv`; keep stride 1 or report dropped trials |
+| Output classes | 41 CTC classes: `data.PHONEMES`, `metadata/phonemes.csv` |
+| Pretrained GRU baseline (checkpoint, config, log), external reference only | release asset `t15-pretrained-rnn-baseline.zip`, `datasets/b2t25/baseline/args.yaml` |
+| Test trials at the baseline's 20 ms input rate (int8-quantised, not the original floats) | release asset `b2t25-native-20ms-val.zip` |
+| Published baseline PER per session (external reference) | `datasets/b2t25/metadata/baseline_per_session.csv` (best average 0.101) |
+| Rules for final model comparisons | dataset README, *Evaluation contract* |
+
+The pretrained checkpoint is **not an independent test** on our split. It was selected on
+the official validation partition, which our test set comes from, and it was trained on
+all sessions including 2025. A clean comparison means training and tuning a baseline on
+our `train`/`val`, then evaluating every model once on the same `test` trial IDs. Open
+experiments in Kıraç's scope:
+
+- [ ] Train and tune a baseline on our splits, following the evaluation contract.
+- [ ] Run a controlled comparison of float 20 ms, int8 20 ms and int8 80 ms inputs. Until
+  this is done, the effect of compaction on decoding is unverified.
+
+Agreed interface: evaluation outputs should carry `trial_id` so they can be joined to
+`metadata/trials.csv` (post-implant day, corpus) for reporting.
+
 ### Davut  Dataset and preprocessing
 
-- Find a suitable dataset and document its source, license, and limitations.
-- Implement data loading and schema/label validation.
-- Define and implement the training/test split and validation strategy.
-- Implement preprocessing appropriate to the dataset.
-- Ensure preprocessing learns only from training data.
-- Write tests for data loading, preprocessing, and data splitting.
+**Status:** every assigned task below is implemented in
+[PR #9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9), which is
+under review. The team's data is in
+[`datasets/b2t25/`](datasets/b2t25/README.md), and the large files are in the
+[`data-v1` release](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1).
+
+Not yet established: whether 80 ms / int8 compaction preserves decoding accuracy.
+Measuring this needs model training, so the experiment is listed under Kıraç. The dataset
+README documents the measured quantisation and clipping effects and marks the decoding
+effect as unverified.
+
+- [x] Find a suitable dataset and document its source, license, and limitations.
+  See [`datasets/b2t25/README.md`](datasets/b2t25/README.md) (Dryad, CC0, Card et al. 2024).
+- [x] Implement data loading and schema/label validation: `data.py`
+  (`read_raw_file`, `load_compact`, `DataValidationError`). The raw and compact loaders
+  validate label dtype, shape, range, `seq_len` and padding, split names, file headers
+  and group identities before converting anything.
+- [x] Define and implement the training/test split and validation strategy: `split.py`.
+  Splits are block-level with sentence-overlap exclusion; standard and chronological
+  protocols are written to `splits/splits.csv` with a fixed seed. `check_no_leakage`
+  validates table completeness and partition names, and checks every pair that must be
+  independent, including val–test. It also confirms that chronological training uses no
+  future session.
+- [x] Implement preprocessing appropriate to the dataset: `preprocessing.py`, plus
+  80 ms / int8 compaction in `data.py` and the dataset build in `build.py`.
+- [x] Reproducible data acquisition and bounded-memory access:
+  - `download.py` downloads the pinned `manifest.json` assets with streaming, resume
+    and checksum verification before extraction.
+  - `dataset.py` provides lazy, split-aware trial access with a bounded file cache.
+  - Verified end to end on macOS 15.2 against the real release, including a killed
+    and resumed download.
+  - Measured whole-process peak RSS on the full dataset (4.00 GiB as float32): 58 MiB
+    during download, and 452 MiB for an epoch at batch size 32 (command:
+    `python -m paralysis_pipeline.dataset`).
+- [x] Ensure preprocessing learns only from training data: `SessionStandardizer` fits on
+  training trials only and is covered by tests. It accumulates statistics incrementally
+  (measured: ≤ 5.1 MiB extra on the full train partition). `SessionVocabulary` keeps day
+  indices stable across batches.
+- [x] Write tests for data loading, preprocessing, and data splitting
+  (`tests/test_data.py`, `test_split.py`, `test_preprocessing.py`, `test_build.py`,
+  `test_supplementary.py`, `test_dataset.py`, `test_download.py`).
+- [x] Convert Dryad `t15_personalUse.pkl` and `t15_copyTask.pkl` for the article:
+  `supplementary.py` (restricted unpickler, checksum-verified inputs). Output is in
+  `datasets/b2t25/supplementary/`.
 
 ### Arda  Article and reporting
 
@@ -34,6 +146,19 @@ development workflow. Model training and data processing are not implemented yet
 - Generate model comparison tables and charts for the article.
 - Maintain the existing CI workflow and keep documented verification commands up to date.
 - Write focused tests for the reporting module.
+
+What you need from the dataset layer:
+
+| Need | Where |
+|---|---|
+| Dataset description, citation, license, limitations | `datasets/b2t25/README.md` |
+| Data section numbers (sessions, trials, hours, corpora, timeline) | `metadata/sessions.csv`, `metadata/trials.csv` |
+| Electrode arrays and feature types (methods figure) | `metadata/feature_layout.csv` |
+| Split sizes and leakage controls (methodology) | `datasets/b2t25/README.md` → *Splits* |
+| Decoding performance versus post-implant day (published baseline, external reference with disclosed overlap) | `metadata/baseline_per_session.csv` joined with `metadata/sessions.csv` |
+| Compaction effects and evaluation rules (methods, limitations) | dataset README, *Compaction effects* and *Evaluation contract* |
+| Real-world patient benefit (daily use hours, words per minute, the participant's own ratings) | `supplementary/personal_use_days.csv`, `supplementary/personal_use_sentences.csv` |
+| Real-time decoding accuracy over time (online WER/PER per day) | `supplementary/copy_task_online_days.csv`, `supplementary/copy_task_online.csv` |
 
 ### Shared agreements
 
@@ -59,6 +184,11 @@ uv build --no-sources
 Python 3.14 is the development default and the supported runtime; CI tests Python 3.14.
 Dependencies are pinned in `uv.lock`. Add dependencies with `uv add` (or
 `uv add --dev`) and commit both `pyproject.toml` and `uv.lock`.
+
+On exFAT/FAT external drives, macOS creates `._*` files that break virtual environments.
+Keep the environment on an internal disk with
+`export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/paralysis-pipeline`. The `._*` files are
+git-ignored.
 
 Use `src/paralysis_pipeline/` for application code and `tests/` for tests.
 The initial test verifies the installed distribution can expose its public package

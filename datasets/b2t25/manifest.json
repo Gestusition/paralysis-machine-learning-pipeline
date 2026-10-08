@@ -1,0 +1,43 @@
+{
+  "dataset": "b2t25",
+  "version": "data-v1",
+  "source": {
+    "title": "Data for: An accurate and rapidly calibrating speech neuroprosthesis",
+    "doi": "https://doi.org/10.5061/dryad.dncjsxm85",
+    "dryad_version_date": "2025-07-03",
+    "license": "CC0-1.0"
+  },
+  "release": {
+    "repository": "Gestusition/paralysis-machine-learning-pipeline",
+    "tag": "data-v1"
+  },
+  "assets": [
+    {
+      "name": "b2t25-full-80ms.zip",
+      "group": "full",
+      "size": 685864467,
+      "sha256": "70d90ce740b36569916595aafdc2006f6d82bce791c51389045165e8adb886b5",
+      "extracts_to": "full",
+      "n_files": 45,
+      "url": "https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/download/data-v1/b2t25-full-80ms.zip"
+    },
+    {
+      "name": "b2t25-native-20ms-val.zip",
+      "group": "native20ms",
+      "size": 361733319,
+      "sha256": "e2653166b1b55fdb8878f06ed6e114879dc8e7d9cc21a5a01b535a7f86c32b2f",
+      "extracts_to": "native_20ms",
+      "n_files": 41,
+      "url": "https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/download/data-v1/b2t25-native-20ms-val.zip"
+    },
+    {
+      "name": "t15-pretrained-rnn-baseline.zip",
+      "group": "baseline",
+      "size": 484932807,
+      "sha256": "0940a9631c228d804fe5a985d1db8d05ba6e6782ccb8aaf33b324a9f2acb65fb",
+      "extracts_to": "t15_pretrained_rnn_baseline",
+      "n_files": 3,
+      "url": "https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/download/data-v1/t15-pretrained-rnn-baseline.zip"
+    }
+  ]
+}

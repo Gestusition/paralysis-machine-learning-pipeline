@@ -8,6 +8,10 @@ version = "0.1.0"
 description = "Foundation for a reproducible paralysis machine learning pipeline."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
+dependencies = [
+    "h5py>=3.14,<4",
+    "numpy>=2.3,<3",
+]
 
 [dependency-groups]
 dev = [
@@ -26,6 +30,7 @@ filterwarnings = ["error"]
 markers = [
     "integration: tests that exercise multiple pipeline components",
     "slow: expensive training or evaluation tests",
+    "network: talks to the real GitHub release (run with B2T25_LIVE=1)",
 ]
 
 [tool.coverage.run]
@@ -42,3 +47,6 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["datasets", "brain-to-text-25"]
