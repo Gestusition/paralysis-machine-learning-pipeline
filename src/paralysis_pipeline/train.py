@@ -121,23 +121,46 @@ def train(
     model_config: ModelConfig,
     config: TrainConfig,
     provenance: dict,
+    *,
+    resume: bool = False,
 ) -> dict:
     if not train_ids or not val_ids or set(train_ids) & set(val_ids):
         raise ValueError("training and validation must be nonempty and disjoint")
     if len(set(train_ids)) != len(train_ids) or len(set(val_ids)) != len(val_ids):
         raise ValueError("duplicate training or validation IDs")
     seed_everything(config)
-    out.mkdir(parents=True, exist_ok=False)
-    vocabulary = SessionVocabulary.from_sessions(dataset.sessions(train_ids), unseen="dedicated")
-    scaler = SessionStandardizer().fit(dataset.iter_trials(train_ids))
-    model = PhonemeDecoder(model_config, len(vocabulary.sessions)).to(config.device)
+    if resume:
+        model, vocabulary, scaler, state = load_checkpoint(out / "last.pt", config.device)
+        expected = (asdict(model_config), asdict(config), provenance, train_ids, val_ids)
+        actual = tuple(
+            state[k] for k in ("model_config", "train_config", "provenance", "train_ids", "val_ids")
+        )
+        if expected != actual:
+            raise ValueError("resume configuration or dataset differs from saved state")
+    else:
+        out.mkdir(parents=True, exist_ok=False)
+        vocabulary = SessionVocabulary.from_sessions(
+            dataset.sessions(train_ids), unseen="dedicated"
+        )
+        scaler = SessionStandardizer().fit(dataset.iter_trials(train_ids))
+        model = PhonemeDecoder(model_config, len(vocabulary.sessions)).to(config.device)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
     )
     best, best_loss, stale = float("inf"), float("inf"), 0
     history = []
+    if resume:
+        optimizer.load_state_dict(state["optimizer"])
+        best, best_loss, stale = state["best"], state["best_loss"], state["stale"]
+        history = state["history"]
+        torch.set_rng_state(state["torch_rng"])
+        if config.device == "cuda":
+            torch.cuda.set_rng_state_all(state["cuda_rng"])
     started = time.monotonic()
-    for epoch in range(1, config.epochs + 1):
+    elapsed_before = history[-1]["elapsed_s"] if history else 0
+    for epoch in range(len(history) + 1, config.epochs + 1):
+        if stale >= config.patience:
+            break
         model.train()
         total, n = 0.0, 0
         for batch in dataset.iter_batches(
@@ -170,30 +193,43 @@ def train(
             "epoch": epoch,
             "train_loss": total / n,
             "val_per": metrics["per"],
-            "elapsed_s": time.monotonic() - started,
+            "elapsed_s": elapsed_before + time.monotonic() - started,
         }
         history.append(row)
         print(json.dumps(row), flush=True)
         # PER ties are broken using training loss, never held-out test information.
+        payload = {
+            "format_version": 1,
+            "model_config": asdict(model_config),
+            "train_config": asdict(config),
+            "epoch": epoch,
+            "val_metrics": metrics,
+            "vocabulary": vocabulary.to_json(),
+            "standardizer": scaler.to_json(),
+            "weights": {k: v.detach().cpu() for k, v in model.state_dict().items()},
+            "train_ids": train_ids,
+            "val_ids": val_ids,
+            "provenance": provenance,
+        }
         if (metrics["per"], total / n) < (best, best_loss):
             best, best_loss, stale = metrics["per"], total / n, 0
-            payload = {
-                "format_version": 1,
-                "model_config": asdict(model_config),
-                "train_config": asdict(config),
-                "epoch": epoch,
-                "val_metrics": metrics,
-                "vocabulary": vocabulary.to_json(),
-                "standardizer": scaler.to_json(),
-                "weights": {k: v.detach().cpu() for k, v in model.state_dict().items()},
-                "train_ids": train_ids,
-                "val_ids": val_ids,
-                "provenance": provenance,
-            }
             save_checkpoint(out / "best.pt", payload)
         else:
             stale += 1
         (out / "history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        save_checkpoint(
+            out / "last.pt",
+            payload
+            | {
+                "optimizer": optimizer.state_dict(),
+                "history": history,
+                "best": best,
+                "best_loss": best_loss,
+                "stale": stale,
+                "torch_rng": torch.get_rng_state(),
+                "cuda_rng": torch.cuda.get_rng_state_all() if config.device == "cuda" else [],
+            },
+        )
         if stale >= config.patience:
             break
     _, _, _, selected = load_checkpoint(out / "best.pt")

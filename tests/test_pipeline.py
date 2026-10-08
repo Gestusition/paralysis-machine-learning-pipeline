@@ -201,9 +201,44 @@ def test_compare_rejects_empty_or_duplicate_runs(tmp_path):
 
 def test_cli_dispatch(experiment, tmp_path, monkeypatch, capsys):
     path, _ = experiment
-    monkeypatch.setattr(pipeline, "train_plan", lambda *args: {"trained": True})
+    monkeypatch.setattr(pipeline, "train_plan", lambda *args, **kwargs: {"trained": True})
     pipeline.main(["train", "--config", str(path), "--out", str(tmp_path)])
     assert '"trained": true' in capsys.readouterr().out
     monkeypatch.setattr(pipeline, "compare", lambda *args: {"compared": True})
     pipeline.main(["compare", "--runs", str(tmp_path), "--out", str(tmp_path)])
     assert '"compared": true' in capsys.readouterr().out
+
+
+def test_interrupted_training_resumes_with_identical_weights(experiment, tmp_path, monkeypatch):
+    import importlib
+
+    training = importlib.import_module("paralysis_pipeline.train")
+    path, _ = experiment
+    pipeline.train_plan(path, tmp_path / "uninterrupted")
+    original = training.evaluate
+    calls = 0
+
+    def interrupt_second_epoch(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise InterruptedError("simulate process interruption")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(training, "evaluate", interrupt_second_epoch)
+    with pytest.raises(InterruptedError):
+        pipeline.train_plan(path, tmp_path / "resumed")
+    monkeypatch.setattr(training, "evaluate", original)
+    pipeline.train_plan(path, tmp_path / "resumed", resume=True)
+    a = load_checkpoint(tmp_path / "uninterrupted/asg/best.pt")[3]
+    b = load_checkpoint(tmp_path / "resumed/asg/best.pt")[3]
+    for key, value in a["weights"].items():
+        torch.testing.assert_close(value, b["weights"][key], rtol=0, atol=0)
+    assert a["epoch"] == b["epoch"]
+    # Completed runs are safe to resume without taking more optimizer steps.
+    pipeline.train_plan(path, tmp_path / "resumed", resume=True)
+    altered = json.loads(path.read_text())
+    altered["runs"][0]["training"]["seed"] = 1
+    path.write_text(json.dumps(altered))
+    with pytest.raises(ValueError, match="changed experiment plan"):
+        pipeline.train_plan(path, tmp_path / "resumed", resume=True)

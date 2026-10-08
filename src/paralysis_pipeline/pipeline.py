@@ -18,7 +18,13 @@ from paralysis_pipeline.dataset import CompactDataset
 from paralysis_pipeline.evaluate import evaluate, write_evaluation
 from paralysis_pipeline.model import ModelConfig
 from paralysis_pipeline.split import TrialRef, check_no_leakage
-from paralysis_pipeline.train import TrainConfig, ids_digest, load_checkpoint, train
+from paralysis_pipeline.train import (
+    TrainConfig,
+    ids_digest,
+    load_checkpoint,
+    seed_everything,
+    train,
+)
 
 
 def file_digest(path: Path | str) -> str:
@@ -78,7 +84,13 @@ def validate_experiment(
     }
 
 
-def train_plan(config_path: Path, out: Path, device: str | None = None) -> dict:
+def train_plan(
+    config_path: Path,
+    out: Path,
+    device: str | None = None,
+    *,
+    resume: bool = False,
+) -> dict:
     plan = json.loads(config_path.read_text(encoding="utf-8"))
     protocol = plan.get("protocol", "standard")
     runs = plan["runs"]
@@ -104,13 +116,25 @@ def train_plan(config_path: Path, out: Path, device: str | None = None) -> dict:
         train_ids, val_ids = dataset.ids("train", protocol), dataset.ids("val", protocol)
         if not train_ids or not val_ids:
             raise ValueError("selected data needs both train and val trials")
-        out.mkdir(parents=True, exist_ok=False)
+        if resume:
+            saved_plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
+            if saved_plan != plan:
+                raise ValueError("cannot resume a changed experiment plan")
+        else:
+            out.mkdir(parents=True, exist_ok=False)
         (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         summaries = {}
         for name, model, training in parsed:
             print(f"Training {name}: {asdict(model)}", flush=True)
             summaries[name] = train(
-                dataset, train_ids, val_ids, out / name, model, training, provenance
+                dataset,
+                train_ids,
+                val_ids,
+                out / name,
+                model,
+                training,
+                provenance,
+                resume=resume and (out / name / "last.pt").exists(),
             )
         # Select one configuration within each declared comparison family, using val only.
         families = {}
@@ -144,6 +168,7 @@ def compare(
     """
     if not runs or len({r.name for r in runs}) != len(runs):
         raise ValueError("comparison needs uniquely named runs")
+    seed_everything(TrainConfig(device=device))
     checkpoints = [load_checkpoint(r / "best.pt", device) for r in runs]
     protocol = checkpoints[0][3]["provenance"]["protocol"]
     with CompactDataset(data, splits) as dataset:
@@ -198,6 +223,7 @@ def main(argv: list[str] | None = None) -> None:
     training.add_argument("--config", type=Path, required=True)
     training.add_argument("--out", type=Path, required=True)
     training.add_argument("--device", choices=("cpu", "cuda"))
+    training.add_argument("--resume", action="store_true")
     testing = commands.add_parser("compare", help="freeze a final, paired test comparison")
     testing.add_argument("--runs", type=Path, nargs="+", required=True)
     testing.add_argument("--data", type=Path, default=Path("datasets/b2t25/full"))
@@ -210,7 +236,7 @@ def main(argv: list[str] | None = None) -> None:
     testing.add_argument("--batch-size", type=int, default=16)
     args = parser.parse_args(argv)
     if args.command == "train":
-        result = train_plan(args.config, args.out, args.device)
+        result = train_plan(args.config, args.out, args.device, resume=args.resume)
     else:
         result = compare(
             args.runs, args.data, args.splits, args.metadata, args.out, args.device, args.batch_size
