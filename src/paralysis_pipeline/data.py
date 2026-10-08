@@ -1,0 +1,333 @@
+"""Loading, validation and compaction of the Brain-to-Text '25 (T15) neural dataset.
+
+The raw Dryad release stores one HDF5 file per session and source split
+(``<session>/data_{train,val,test}.hdf5``) with 20 ms bins of 512 features. The compact
+format written here keeps every labelled trial but averages ``bin_factor`` raw bins and
+stores features as int8 (``round(value * scale)``), which makes the full labelled
+dataset small enough to distribute through a GitHub release.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+import h5py
+import numpy as np
+
+PHONEMES: tuple[str, ...] = (
+    "BLANK",
+    "AA", "AE", "AH", "AO", "AW", "AY", "B", "CH", "D", "DH",
+    "EH", "ER", "EY", "F", "G", "HH", "IH", "IY", "JH", "K",
+    "L", "M", "N", "NG", "OW", "OY", "P", "R", "S", "SH",
+    "T", "TH", "UH", "UW", "V", "W", "Y", "Z", "ZH",
+    "|",
+)  # fmt: skip
+"""CTC class index -> ARPAbet phoneme. 0 is the CTC blank, 40 the word boundary."""
+
+BLANK_ID = 0
+WORD_BOUNDARY_ID = len(PHONEMES) - 1
+N_CLASSES = len(PHONEMES)
+
+N_ELECTRODES = 256
+N_FEATURES = 2 * N_ELECTRODES
+RAW_BIN_MS = 20
+ARRAYS: tuple[str, ...] = ("ventral_6v", "area_4", "area_55b", "dorsal_6v")
+FEATURE_TYPES: tuple[str, ...] = ("threshold_crossings", "spike_band_power")
+IMPLANT_DATE = date(2023, 7, 17)
+"""Session 2023-08-11 is post-implant day 25 in the dataset description."""
+
+SOURCE_SPLITS: tuple[str, ...] = ("train", "val", "test")
+COMPACT_FORMAT_VERSION = 1
+_SESSION_RE = re.compile(r"^t15\.(\d{4})\.(\d{2})\.(\d{2})$")
+
+
+class DataValidationError(ValueError):
+    """Raised when a file or trial does not match the expected dataset schema."""
+
+
+@dataclass(frozen=True)
+class Trial:
+    """One attempted sentence: neural features plus labels when available."""
+
+    session: str
+    block: int
+    trial: int
+    source_split: str
+    features: np.ndarray
+    """(time bins, 512) float32 features."""
+    bin_ms: int = RAW_BIN_MS
+    phonemes: np.ndarray | None = None
+    """Phoneme class ids (1..40) without padding, or None for unlabelled trials."""
+    sentence: str | None = None
+    n_raw_steps: int | None = None
+
+    @property
+    def trial_id(self) -> str:
+        return f"{self.session}_b{self.block:02d}_t{self.trial:03d}"
+
+    @property
+    def is_labelled(self) -> bool:
+        return self.phonemes is not None
+
+
+def feature_layout() -> list[dict[str, object]]:
+    """Describe each of the 512 feature columns.
+
+    Columns 0-255 are threshold crossings and 256-511 spike band power; each half is
+    ordered ventral 6v, area 4, 55b, dorsal 6v with 64 electrodes per array.
+    """
+    rows: list[dict[str, object]] = []
+    per_array = N_ELECTRODES // len(ARRAYS)
+    for index in range(N_FEATURES):
+        type_index, electrode = divmod(index, N_ELECTRODES)
+        rows.append(
+            {
+                "feature_index": index,
+                "feature_type": FEATURE_TYPES[type_index],
+                "array": ARRAYS[electrode // per_array],
+                "electrode": electrode,
+                "array_channel": electrode % per_array,
+            }
+        )
+    return rows
+
+
+def session_date(session: str) -> date:
+    """Return the recording date encoded in a session name such as ``t15.2023.08.13``."""
+    match = _SESSION_RE.match(session)
+    if match is None:
+        raise DataValidationError(f"invalid session name: {session!r}")
+    year, month, day = (int(part) for part in match.groups())
+    return date(year, month, day)
+
+
+def post_implant_day(session: str) -> int:
+    return (session_date(session) - IMPLANT_DATE).days
+
+
+def phonemes_to_text(ids: Iterable[int]) -> str:
+    return " ".join(PHONEMES[int(i)] for i in ids)
+
+
+def _decode_attr(value: object) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value)
+
+
+def _validate_features(features: np.ndarray, where: str) -> None:
+    if features.ndim != 2 or features.shape[1] != N_FEATURES:
+        raise DataValidationError(f"{where}: expected (T, {N_FEATURES}), got {features.shape}")
+    if features.shape[0] == 0:
+        raise DataValidationError(f"{where}: empty trial")
+    if not np.isfinite(features).all():
+        raise DataValidationError(f"{where}: non-finite feature values")
+
+
+def _validate_phonemes(ids: np.ndarray, where: str) -> None:
+    if ids.size == 0:
+        raise DataValidationError(f"{where}: empty phoneme label")
+    if ids.min() < 1 or ids.max() > WORD_BOUNDARY_ID:
+        raise DataValidationError(f"{where}: phoneme ids outside 1..{WORD_BOUNDARY_ID}")
+
+
+def read_raw_file(path: Path | str, source_split: str | None = None) -> list[Trial]:
+    """Read and validate one raw ``data_<split>.hdf5`` file."""
+    path = Path(path)
+    if source_split is None:
+        source_split = path.stem.removeprefix("data_")
+    if source_split not in SOURCE_SPLITS:
+        raise DataValidationError(f"{path}: unknown source split {source_split!r}")
+
+    trials: list[Trial] = []
+    with h5py.File(path, "r") as file:
+        for key in file:
+            group = file[key]
+            where = f"{path}:{key}"
+            attrs = group.attrs
+            for name in ("session", "block_num", "trial_num", "n_time_steps"):
+                if name not in attrs:
+                    raise DataValidationError(f"{where}: missing attribute {name!r}")
+            if "input_features" not in group:
+                raise DataValidationError(f"{where}: missing input_features")
+            features = np.asarray(group["input_features"][:], dtype=np.float32)
+            _validate_features(features, where)
+            if int(attrs["n_time_steps"]) != features.shape[0]:
+                raise DataValidationError(f"{where}: n_time_steps does not match features")
+            session = _decode_attr(attrs["session"])
+            session_date(session)
+
+            phonemes = None
+            sentence = None
+            if "seq_class_ids" in group:
+                if "seq_len" not in attrs or "sentence_label" not in attrs:
+                    raise DataValidationError(f"{where}: labels without seq_len/sentence_label")
+                phonemes = np.asarray(group["seq_class_ids"][: int(attrs["seq_len"])], np.uint8)
+                _validate_phonemes(phonemes, where)
+                sentence = _decode_attr(attrs["sentence_label"]).strip()
+            elif source_split != "test":
+                raise DataValidationError(f"{where}: {source_split} trial without labels")
+
+            trials.append(
+                Trial(
+                    session=session,
+                    block=int(attrs["block_num"]),
+                    trial=int(attrs["trial_num"]),
+                    source_split=source_split,
+                    features=features,
+                    phonemes=phonemes,
+                    sentence=sentence,
+                    n_raw_steps=features.shape[0],
+                )
+            )
+    return trials
+
+
+def raw_files(root: Path | str, splits: Iterable[str] = ("train", "val")) -> list[Path]:
+    """List raw HDF5 files below ``root`` for the given source splits, sorted by session."""
+    root = Path(root)
+    wanted = set(splits)
+    files = [
+        path
+        for path in sorted(root.glob("t15.*/data_*.hdf5"))
+        if not path.name.startswith("._") and path.stem.removeprefix("data_") in wanted
+    ]
+    if not files:
+        raise FileNotFoundError(f"no raw data_<split>.hdf5 files found under {root}")
+    return files
+
+
+def downsample(features: np.ndarray, factor: int) -> np.ndarray:
+    """Average non-overlapping groups of ``factor`` bins; a shorter final group is kept."""
+    if factor < 1:
+        raise ValueError("factor must be >= 1")
+    if factor == 1:
+        return features.astype(np.float32, copy=False)
+    n_steps = features.shape[0]
+    n_bins = -(-n_steps // factor)
+    padded = np.zeros((n_bins * factor, features.shape[1]), dtype=np.float64)
+    padded[:n_steps] = features
+    counts = np.full(n_bins, factor, dtype=np.float64)
+    counts[-1] = n_steps - (n_bins - 1) * factor
+    sums = padded.reshape(n_bins, factor, -1).sum(axis=1)
+    return (sums / counts[:, None]).astype(np.float32)
+
+
+def quantize(features: np.ndarray, scale: float) -> np.ndarray:
+    return np.clip(np.rint(features * scale), -127, 127).astype(np.int8)
+
+
+def dequantize(values: np.ndarray, scale: float) -> np.ndarray:
+    return values.astype(np.float32) / np.float32(scale)
+
+
+def write_compact_session(
+    trials: list[Trial], path: Path | str, *, bin_factor: int, scale: float
+) -> None:
+    """Write one session's raw trials to the compact int8 format."""
+    if not trials:
+        raise ValueError("no trials to write")
+    sessions = {trial.session for trial in trials}
+    if len(sessions) != 1:
+        raise ValueError(f"expected one session, got {sorted(sessions)}")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with h5py.File(path, "w") as file:
+        file.attrs.update(
+            {
+                "format_version": COMPACT_FORMAT_VERSION,
+                "session": trials[0].session,
+                "bin_ms": trials[0].bin_ms * bin_factor,
+                "scale": scale,
+            }
+        )
+        for trial in trials:
+            if trial.trial_id in file:
+                raise DataValidationError(f"duplicate trial id {trial.trial_id}")
+            group = file.create_group(trial.trial_id)
+            group.create_dataset(
+                "features",
+                data=quantize(downsample(trial.features, bin_factor), scale),
+                compression="gzip",
+                compression_opts=6,
+                shuffle=True,
+            )
+            group.attrs.update(
+                {
+                    "block": trial.block,
+                    "trial": trial.trial,
+                    "source_split": trial.source_split,
+                    "n_raw_steps": trial.n_raw_steps or trial.features.shape[0],
+                }
+            )
+            if trial.phonemes is not None:
+                group.create_dataset("phonemes", data=trial.phonemes.astype(np.uint8))
+                group.attrs["sentence"] = trial.sentence or ""
+
+
+def read_compact_session(path: Path | str) -> list[Trial]:
+    """Read a compact session file back into float32 :class:`Trial` objects."""
+    path = Path(path)
+    trials: list[Trial] = []
+    with h5py.File(path, "r") as file:
+        if int(file.attrs.get("format_version", -1)) != COMPACT_FORMAT_VERSION:
+            raise DataValidationError(f"{path}: unsupported compact format version")
+        session = _decode_attr(file.attrs["session"])
+        bin_ms = int(file.attrs["bin_ms"])
+        scale = float(file.attrs["scale"])
+        for key in file:
+            group = file[key]
+            features = dequantize(group["features"][:], scale)
+            _validate_features(features, f"{path}:{key}")
+            phonemes = np.asarray(group["phonemes"][:], np.uint8) if "phonemes" in group else None
+            trials.append(
+                Trial(
+                    session=session,
+                    block=int(group.attrs["block"]),
+                    trial=int(group.attrs["trial"]),
+                    source_split=_decode_attr(group.attrs["source_split"]),
+                    features=features,
+                    bin_ms=bin_ms,
+                    phonemes=phonemes,
+                    sentence=_decode_attr(group.attrs["sentence"])
+                    if phonemes is not None
+                    else None,
+                    n_raw_steps=int(group.attrs["n_raw_steps"]),
+                )
+            )
+    return trials
+
+
+def compact_files(directory: Path | str, sessions: Iterable[str] | None = None) -> list[Path]:
+    directory = Path(directory)
+    files = sorted(p for p in directory.glob("t15.*.h5") if not p.name.startswith("._"))
+    if sessions is not None:
+        wanted = set(sessions)
+        files = [p for p in files if p.stem in wanted]
+    if not files:
+        raise FileNotFoundError(f"no compact t15.*.h5 session files found in {directory}")
+    return files
+
+
+def load_compact(directory: Path | str, sessions: Iterable[str] | None = None) -> list[Trial]:
+    """Load compact session files (e.g. ``datasets/b2t25/mini`` or the full release)."""
+    return [
+        trial for path in compact_files(directory, sessions) for trial in read_compact_session(path)
+    ]
+
+
+def iter_raw_sessions(
+    root: Path | str, splits: Iterable[str] = ("train", "val")
+) -> Iterator[tuple[str, list[Trial]]]:
+    """Yield ``(session, trials)`` for each raw session, merging the requested splits."""
+    by_session: dict[str, list[Path]] = {}
+    for path in raw_files(root, splits):
+        by_session.setdefault(path.parent.name, []).append(path)
+    for session, paths in by_session.items():
+        trials = [trial for path in paths for trial in read_raw_file(path)]
+        mismatched = {t.session for t in trials} - {session}
+        if mismatched:
+            raise DataValidationError(f"{session}: trials labelled with {sorted(mismatched)}")
+        yield session, trials

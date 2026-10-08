@@ -1,7 +1,31 @@
 # Paralysis machine learning pipeline
 
 Python project foundation with automated tests, CI, package delivery, and a PR-only
-development workflow. Model training and data processing are not implemented yet.
+development workflow. The dataset layer (loading, validation, splits and preprocessing)
+is implemented. Model training, evaluation and reporting are not implemented yet.
+
+**Research topic:** "paralysis-machine-learning-pipeline with neuralink benefits noval model and article".
+The project asks what implanted, Neuralink-style brain–computer interfaces can do for
+people with paralysis. We study this through speech decoding from intracortical motor
+cortex recordings of a participant with paralysis.
+
+## Dataset
+
+[`datasets/b2t25/`](datasets/b2t25/README.md) is the team's entry point to the data. It
+contains the Brain-to-Text '25 (BrainGate T15) metadata, train/val/test splits, a 3-session
+development subset, and documentation of the source, the CC0 license and the
+limitations. The full compact dataset (45 sessions, 9,498 labelled trials) and the
+pretrained RNN baseline are published as release assets under the `data-v1` tag:
+
+```sh
+gh release download data-v1 --dir datasets/b2t25
+```
+
+```python
+from paralysis_pipeline.data import load_compact
+
+trials = load_compact("datasets/b2t25/mini")  # or datasets/b2t25/full after download
+```
 
 ## Team responsibilities
 
@@ -18,14 +42,41 @@ development workflow. Model training and data processing are not implemented yet
 - Connect data preparation, training, evaluation, and reporting.
 - Write pipeline integration tests.
 
+What you need from the dataset layer:
+
+| Need | Where |
+|---|---|
+| Trials (features `(T, 512)` at 80 ms, phoneme ids, sentence, session) | `load_compact("datasets/b2t25/full")`, or `mini/` for quick runs |
+| Train / val / test assignment | `datasets/b2t25/splits/splits.csv` (`split_standard`) |
+| Long-term (months after implant) experiment | `split_chronological`: train before 2025; `calibration` and `test` from 2025 |
+| Per-session normalisation fitted on train only | `preprocessing.SessionStandardizer` |
+| CTC batches (padding, lengths, session index for day layers) | `preprocessing.make_batch` |
+| Output classes | 41 CTC classes: `data.PHONEMES`, `metadata/phonemes.csv` |
+| Pretrained GRU baseline (checkpoint, config, log) | release asset `t15-pretrained-rnn-baseline.zip`, `datasets/b2t25/baseline/args.yaml` |
+| Baseline on our exact test trials | release asset `b2t25-native-20ms-val.zip` (20 ms, the baseline's input rate) |
+| Baseline reference PER per session | `datasets/b2t25/metadata/baseline_per_session.csv` (best average 0.101) |
+
+Agreed interface: evaluation outputs should carry `trial_id` so they can be joined to
+`metadata/trials.csv` (post-implant day, corpus) for reporting.
+
 ### Davut  Dataset and preprocessing
 
-- Find a suitable dataset and document its source, license, and limitations.
-- Implement data loading and schema/label validation.
-- Define and implement the training/test split and validation strategy.
-- Implement preprocessing appropriate to the dataset.
-- Ensure preprocessing learns only from training data.
-- Write tests for data loading, preprocessing, and data splitting.
+- [x] Find a suitable dataset and document its source, license, and limitations.
+  See [`datasets/b2t25/README.md`](datasets/b2t25/README.md) (Dryad, CC0, Card et al. 2024).
+- [x] Implement data loading and schema/label validation: `data.py`
+  (`read_raw_file`, `load_compact`, `DataValidationError`).
+- [x] Define and implement the training/test split and validation strategy: `split.py`.
+  Splits are block-level with sentence-overlap exclusion; standard and chronological
+  protocols are written to `splits/splits.csv` with a fixed seed.
+- [x] Implement preprocessing appropriate to the dataset: `preprocessing.py`, plus
+  80 ms / int8 compaction in `data.py` and the dataset build in `build.py`.
+- [x] Ensure preprocessing learns only from training data: `SessionStandardizer` fits on
+  training trials only and is covered by tests.
+- [x] Write tests for data loading, preprocessing, and data splitting
+  (`tests/test_data.py`, `test_split.py`, `test_preprocessing.py`, `test_build.py`).
+- [ ] Convert Dryad `t15_personalUse.pkl` and `t15_copyTask.pkl` for the article. These
+  files must be downloaded manually because Dryad blocks scripted downloads; the safe
+  loader is `supplementary.safe_load_pickle`.
 
 ### Arda  Article and reporting
 
@@ -34,6 +85,17 @@ development workflow. Model training and data processing are not implemented yet
 - Generate model comparison tables and charts for the article.
 - Maintain the existing CI workflow and keep documented verification commands up to date.
 - Write focused tests for the reporting module.
+
+What you need from the dataset layer:
+
+| Need | Where |
+|---|---|
+| Dataset description, citation, license, limitations | `datasets/b2t25/README.md` |
+| Data section numbers (sessions, trials, hours, corpora, timeline) | `metadata/sessions.csv`, `metadata/trials.csv` |
+| Electrode arrays and feature types (methods figure) | `metadata/feature_layout.csv` |
+| Split sizes and leakage controls (methodology) | `datasets/b2t25/README.md` → *Splits* |
+| Decoding performance versus post-implant day (baseline) | `metadata/baseline_per_session.csv` joined with `metadata/sessions.csv` |
+| Real-world patient benefit (conversation use, accuracy ratings) | pending: Dryad `t15_personalUse.pkl` (see Davut's open item) |
 
 ### Shared agreements
 
@@ -59,6 +121,11 @@ uv build --no-sources
 Python 3.14 is the development default and the supported runtime; CI tests Python 3.14.
 Dependencies are pinned in `uv.lock`. Add dependencies with `uv add` (or
 `uv add --dev`) and commit both `pyproject.toml` and `uv.lock`.
+
+On exFAT/FAT external drives, macOS creates `._*` files that break virtual environments.
+Keep the environment on an internal disk with
+`export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/paralysis-pipeline`. The `._*` files are
+git-ignored.
 
 Use `src/paralysis_pipeline/` for application code and `tests/` for tests.
 The initial test verifies the installed distribution can expose its public package
