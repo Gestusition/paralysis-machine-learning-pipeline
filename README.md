@@ -94,8 +94,9 @@ our `train`/`val`, then evaluating every model once on the same `test` trial IDs
 experiments in Kıraç's scope:
 
 - [ ] Train and tune a baseline on our splits, following the evaluation contract.
-- [ ] Run a controlled comparison of float 20 ms, int8 20 ms and int8 80 ms inputs. Until
-  this is done, the effect of compaction on decoding is unverified.
+- [x] Run a controlled comparison of float 20 ms, int8 20 ms and int8 80 ms inputs on
+  the three-session development subset. [Measured results and limitations](docs/experiment-results.md).
+  Accuracy preservation over all 45 sessions remains unestablished.
 
 Agreed interface: evaluation outputs should carry `trial_id` so they can be joined to
 `metadata/trials.csv` (post-implant day, corpus) for reporting.
@@ -108,10 +109,10 @@ The team's data is in
 [`datasets/b2t25/`](datasets/b2t25/README.md), and the large files are in the
 [`data-v1` release](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1).
 
-Not yet established: whether 80 ms / int8 compaction preserves decoding accuracy.
-Measuring this needs model training, so the experiment is listed under Kıraç. The dataset
-README documents the measured quantisation and clipping effects and marks the decoding
-effect as unverified.
+Kıraç's [controlled development-subset experiment](docs/experiment-results.md) now measures
+decoding under float 20 ms, int8 20 ms and int8 80 ms inputs. Accuracy preservation over
+all 45 sessions remains unestablished. The dataset README also documents quantisation,
+clipping and CTC-feasibility measurements.
 
 - [x] Find a suitable dataset and document its source, license, and limitations.
   See [`datasets/b2t25/README.md`](datasets/b2t25/README.md) (Dryad, CC0, Card et al. 2024).

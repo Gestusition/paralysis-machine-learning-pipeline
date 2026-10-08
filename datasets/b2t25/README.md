@@ -6,13 +6,14 @@ is small enough to live in the repository. The full compact dataset and the pret
 baseline are published as GitHub release assets (tag
 [`data-v1`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1)).
 
-**Status:** Davut's dataset, preprocessing and splitting tasks are implemented and in
-review in PR #9 (see the main [README](../../README.md)). Two experiments are still open and owned by Kıraç (model
-development). Until they are run, their results are **unverified**:
+**Status:** Davut's dataset, preprocessing and splitting tasks are implemented in merged
+PR #9 (see the main [README](../../README.md)). Kıraç's model work and experiment status
+are documented in the [model guide](../../docs/model-method.md) and
+[verified experiment evidence](../../docs/experiment-results.md):
 
-1. Whether the 80 ms / int8 compaction preserves decoding performance compared with
-   20 ms input (see *Compaction effects*).
-2. A clean baseline trained and tuned on our splits (see *Evaluation contract*).
+1. A controlled compaction pilot on the three-session development subset is measured;
+   accuracy preservation over all 45 sessions remains unestablished (see *Compaction effects*).
+2. A clean full-data baseline and ASG-CTC comparison is in progress (see *Evaluation contract*).
 
 ## Why this dataset fits the project
 
@@ -399,9 +400,12 @@ The baseline's stride of 4 at 20 ms gives the same 80 ms output rate as a stride
 model on compact inputs. Models on 80 ms inputs should therefore keep stride 1, or
 report how many trials they drop.
 
-A controlled comparison is still pending (owner: Kıraç). It should use the same trials,
-splits and training settings, and compare float 20 ms, int8 20 ms and int8 80 ms
-inputs. Until then, the effect of compaction on decoding accuracy is unverified.
+A [controlled pilot](../../docs/experiment-results.md) now compares original float 20 ms,
+int8 20 ms and int8 80 ms inputs on the same development-subset trials and fixed settings.
+It does not establish full-dataset accuracy preservation: only 59 test trials from two
+sessions are eligible, and the 20 ms models were still learning at the fixed epoch limit.
+The full 45-session effect remains unverified. The original cleaned compact data and
+splits are unchanged.
 
 ## Baseline reference (external, not an independent test)
 

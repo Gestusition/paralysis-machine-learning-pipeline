@@ -142,8 +142,9 @@ Each model produces:
 with a seeded 2,000-resample percentile 95% interval. Bootstrap sampling uses whole
 sessions, preserving within-session trial dependence. Negative differences favor the
 candidate. This describes session-sampling uncertainty for T15; it does not estimate
-between-participant variability or establish clinical generalization. The three-session
-compaction interval has especially limited independent sampling units.
+between-participant variability or establish clinical generalization. The compaction
+pilot has only two sessions with eligible test trials and especially limited independent
+sampling units. See [measured evidence](experiment-results.md) for exact counts and limits.
 
 PER includes class 40 (word boundary) and can exceed 1 with insertions. It is a
 reference-token-weighted corpus metric, not an unweighted mean of sentence PERs.
