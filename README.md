@@ -40,8 +40,10 @@ with CompactDataset("datasets/b2t25/full", "datasets/b2t25/splits/splits.csv") a
         ...
 ```
 
-The dataset README has the details: *Setting up the data* and *Training on the full
-dataset*.
+`uv run python -m paralysis_pipeline.dataset --batch-size 32` runs this workflow on the
+downloaded data and prints whole-process peak RAM per stage. On macOS it peaked at
+452 MiB for a full epoch, while all features as float32 would take 4.00 GiB. The dataset
+README has the details: *Setting up the data* and *Training on the full dataset*.
 
 ## Team responsibilities
 
@@ -121,8 +123,11 @@ effect as unverified.
   - `download.py` downloads the pinned `manifest.json` assets with streaming, resume
     and checksum verification before extraction.
   - `dataset.py` provides lazy, split-aware trial access with a bounded file cache.
-  - Measured on the full dataset (4.00 GiB as float32): 58 MiB peak during download,
-    and 489 MiB peak RSS for an epoch at batch size 32.
+  - Verified end to end on macOS 15.2 against the real release, including a killed
+    and resumed download.
+  - Measured whole-process peak RSS on the full dataset (4.00 GiB as float32): 58 MiB
+    during download, and 452 MiB for an epoch at batch size 32 (command:
+    `python -m paralysis_pipeline.dataset`).
 - [x] Ensure preprocessing learns only from training data: `SessionStandardizer` fits on
   training trials only and is covered by tests. It accumulates statistics incrementally
   (measured: ≤ 5.1 MiB extra on the full train partition). `SessionVocabulary` keeps day

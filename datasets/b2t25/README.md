@@ -144,9 +144,20 @@ Options:
 The data lands in `datasets/b2t25/full/` (plus `native_20ms/` and
 `t15_pretrained_rnn_baseline/` when included). All of these are git-ignored.
 
-Measured on macOS, from a fresh clone, for `full/`: 654 MiB downloaded and verified in
-134 s; peak resident memory of the download process was 58 MiB. The second run printed
-"already set up" and downloaded nothing.
+Verified end to end on **macOS 15.2 (arm64), Python 3.14.6**, from a fresh clone at
+commit `cb4cd8d`, against the real private `data-v1` release:
+
+- **Download:** 654 MiB downloaded and verified in 134 s, with a peak process RSS of
+  58 MiB.
+- **Rerun:** printed "already set up" and downloaded nothing.
+- **Interruption:** killed with SIGKILL at 50 MB, leaving only the `.part` file and no
+  `full/`. The rerun resumed at byte 50,331,648 with an HTTP range request, then
+  verified and extracted.
+- **Corruption:** after both `full/.complete` and the archive were corrupted, the rerun
+  downloaded again and repaired the setup.
+
+`B2T25_LIVE=1 uv run pytest -m network` checks the manifest against the live release:
+names, sizes and GitHub's SHA-256 digests.
 
 Manual alternative with the GitHub CLI: download `SHA256SUMS` together with the
 archive, and verify **before** extracting:
@@ -221,19 +232,29 @@ Tests check that:
 - fitting on train IDs never reads a validation or test trial;
 - the file-handle cache stays within its bound.
 
-Measured on the full dataset (macOS, single process, workers = 0). Index of 9,498 trials;
+One command runs this whole workflow on the downloaded data and reports the
+**total peak resident memory of the process** after each stage: index → split selection
+→ streaming train-only fit → shuffled, normalised, padded batches.
+
+```sh
+uv run python -m paralysis_pipeline.dataset --batch-size 32 --max-open-files 4
+```
+
+Measured on macOS 15.2 (arm64), Python 3.14.6, commit `cb4cd8d`, standard split
+(train 7,243 / val 703 / test 1,264), one epoch, workers = 0. Index of 9,498 trials;
 all features as float32 would take 4.00 GiB:
 
-| Step | batch size | `max_open_files` | largest batch | peak RSS |
-|---|---|---|---|---|
-| build index | – | – | – | 70 MiB |
-| streaming `fit` over 7,243 train trials | – | 4 | – | 177 MiB |
-| one shuffled epoch, normalised and padded | 8 | 1 | 9.6 MiB | 257 MiB |
-| one shuffled epoch, normalised and padded | 32 | 4 | 38.3 MiB | 489 MiB |
-| one shuffled epoch, normalised and padded | 128 | 4 | 153.2 MiB | 1,226 MiB |
+| batch size | `max_open_files` | largest batch | baseline (imports) | after index | after train-only fit | after one epoch |
+|---|---|---|---|---|---|---|
+| 8 | 1 | 9.6 MiB | 54 MiB | 68 MiB | 130 MiB | 243 MiB |
+| 32 | 4 | 38.3 MiB | 62 MiB | 76 MiB | 175 MiB | 452 MiB |
+| 128 | 4 | 153.2 MiB | 55 MiB | 70 MiB | 167 MiB | 976 MiB |
 
-Memory follows the batch size: each batch exists as loaded, normalised and padded
-copies. It does not follow the dataset size.
+All values are whole-process peak RSS, measured with `getrusage` on macOS and Linux and
+the peak working set on Windows. Index metadata adds about 14 MiB. Feature memory
+follows the batch size: each batch exists as loaded, normalised and padded copies. It
+does not follow the dataset size. A test checks that no more than one batch of
+loaded feature arrays is alive at any time while iterating.
 
 For the 3-session `mini/` folder or for debugging, the eager helpers
 `load_compact` and `read_compact_session` are still available:
