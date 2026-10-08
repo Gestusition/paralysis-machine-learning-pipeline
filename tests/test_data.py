@@ -52,16 +52,41 @@ def test_read_raw_file_returns_labelled_and_unlabelled_trials(raw_root: Path) ->
     assert test[0].source_split == "test"
 
 
+def _set_labels(group, ids, seq_len) -> None:
+    del group["seq_class_ids"]
+    group.create_dataset("seq_class_ids", data=ids)
+    group.attrs["seq_len"] = seq_len
+
+
+def _drop_all_labels(group) -> None:
+    del group["seq_class_ids"]
+    del group.attrs["seq_len"]
+    del group.attrs["sentence_label"]
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
-        (lambda g: g.attrs.__delitem__("block_num"), "missing attribute"),
+        (lambda g: g.attrs.__delitem__("block_num"), "missing attribute 'block_num'"),
+        (lambda g: g.attrs.__delitem__("session"), "missing attribute 'session'"),
+        (lambda g: g.attrs.__setitem__("trial_num", 1.5), "must be an integer"),
+        (lambda g: g.attrs.__setitem__("block_num", -1), "must be >= 0"),
         (lambda g: g.__delitem__("input_features"), "missing input_features"),
         (lambda g: g.attrs.__setitem__("n_time_steps", 3), "n_time_steps"),
         (lambda g: g.attrs.__setitem__("session", "bad"), "invalid session"),
-        (lambda g: g.attrs.__delitem__("seq_len"), "labels without"),
-        (lambda g: g.__delitem__("seq_class_ids"), "without labels"),
-        (lambda g: g.attrs.__setitem__("seq_len", 0), "empty phoneme"),
+        (lambda g: g.attrs.__delitem__("seq_len"), "must all be present"),
+        (lambda g: g.__delitem__("seq_class_ids"), "must all be present"),
+        (_drop_all_labels, "train trial without labels"),
+        (lambda g: g.attrs.__setitem__("seq_len", 0), "must be >= 1"),
+        (lambda g: g.attrs.__setitem__("sentence_label", "   "), "empty sentence"),
+        # Regression cases from review: invalid values must not be narrowed into range.
+        (lambda g: _set_labels(g, np.array([257], np.int32), 1), "outside"),
+        (lambda g: _set_labels(g, np.array([1.9], np.float32), 1), "must be integers"),
+        (lambda g: _set_labels(g, np.array([1, 2], np.int32), 99), "exceeds 2 labels"),
+        (lambda g: _set_labels(g, np.array([1, 2], np.int32), -1), "must be >= 1"),
+        (lambda g: _set_labels(g, np.array([1, 2], np.int32), np.float64(1.0)), "integer"),
+        (lambda g: _set_labels(g, np.array([1, 2, 0], np.int32), 1), "after seq_len"),
+        (lambda g: _set_labels(g, np.ones((2, 2), np.int32), 1), "must be 1-D"),
     ],
 )
 def test_read_raw_file_rejects_schema_violations(raw_root: Path, mutate, message: str) -> None:
@@ -70,6 +95,15 @@ def test_read_raw_file_rejects_schema_violations(raw_root: Path, mutate, message
         mutate(file["trial_0000"])
     with pytest.raises(data.DataValidationError, match=message):
         data.read_raw_file(path)
+
+
+def test_read_raw_file_accepts_zero_padding_after_seq_len(raw_root: Path) -> None:
+    path = raw_root / "t15.2023.08.13" / "data_train.hdf5"
+    with h5py.File(path, "r+") as file:
+        _set_labels(file["trial_0000"], np.array([5, 40, 0, 0], np.int64), 2)
+    trial = data.read_raw_file(path)[0]
+    assert trial.phonemes.tolist() == [5, 40]
+    assert trial.phonemes.dtype == np.uint8
 
 
 @pytest.mark.parametrize(
@@ -85,7 +119,7 @@ def test_read_raw_file_rejects_bad_features(tmp_path: Path, make_raw, features, 
     with h5py.File(path, "r+") as file:
         del file["trial_0000/input_features"]
         file["trial_0000"].create_dataset("input_features", data=features)
-        file["trial_0000"].attrs["n_time_steps"] = features.shape[0]
+        file["trial_0000"].attrs["n_time_steps"] = max(features.shape[0], 1)
     with pytest.raises(data.DataValidationError, match=message):
         data.read_raw_file(path)
 
@@ -164,12 +198,64 @@ def test_write_compact_session_validates_input(raw_root: Path, tmp_path: Path) -
         data.write_compact_session(trials + trials[:1], out, bin_factor=4, scale=10.0)
 
 
-def test_read_compact_session_rejects_other_versions(tmp_path: Path) -> None:
+@pytest.fixture
+def compact_file(raw_root: Path, tmp_path: Path) -> Path:
+    session = raw_root / "t15.2023.08.13"
+    trials = data.read_raw_file(session / "data_train.hdf5")[:2] + data.read_raw_file(
+        session / "data_test.hdf5"
+    )
     path = tmp_path / "t15.2023.08.13.h5"
-    with h5py.File(path, "w") as file:
-        file.attrs["format_version"] = 99
-    with pytest.raises(data.DataValidationError, match="version"):
-        data.read_compact_session(path)
+    data.write_compact_session(trials, path, bin_factor=4, scale=10.0)
+    return path
+
+
+LABELLED = "t15.2023.08.13_b01_t000"
+UNLABELLED = "t15.2023.08.13_b09_t010"
+
+
+def _replace(group, name, value) -> None:
+    del group[name]
+    group.create_dataset(name, data=value)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda f: f.attrs.__setitem__("format_version", 99), "version 99"),
+        (lambda f: f.attrs.__delitem__("scale"), "missing file attribute 'scale'"),
+        (lambda f: f.attrs.__setitem__("scale", 0.0), "positive and finite"),
+        (lambda f: f.attrs.__setitem__("scale", np.nan), "positive and finite"),
+        (lambda f: f.attrs.__setitem__("scale", "10"), "must be a number"),
+        (lambda f: f.attrs.__setitem__("bin_ms", 30), "multiple of 20"),
+        (lambda f: f.attrs.__setitem__("bin_ms", 0), "must be >= 20"),
+        (lambda f: f.attrs.__setitem__("session", "garbage"), "invalid session"),
+        # Regression cases from review.
+        (lambda f: _replace(f[LABELLED], "phonemes", np.array([0, 255], np.uint8)), "outside"),
+        (lambda f: f[LABELLED].attrs.__setitem__("source_split", "garbage"), "unknown source"),
+        (lambda f: _replace(f[LABELLED], "phonemes", np.array([1.0])), "must be integers"),
+        (lambda f: _replace(f[LABELLED], "phonemes", np.array([], np.uint8)), "empty phoneme"),
+        (lambda f: f[LABELLED].attrs.__delitem__("sentence"), "stored together"),
+        (lambda f: f[LABELLED].attrs.__setitem__("sentence", " "), "empty sentence"),
+        (lambda f: f[LABELLED].__delitem__("features"), "missing features"),
+        (lambda f: f[LABELLED].attrs.__delitem__("block"), "missing attribute 'block'"),
+        (lambda f: f[LABELLED].attrs.__delitem__("source_split"), "missing attribute"),
+        (lambda f: f[LABELLED].attrs.__setitem__("trial", 7), "group name"),
+        (lambda f: f[LABELLED].attrs.__setitem__("n_raw_steps", 1), "expected 1 from"),
+        (lambda f: _replace(f[LABELLED], "features", np.zeros((10, 512))), "must be int8"),
+        (lambda f: f[UNLABELLED].attrs.__setitem__("source_split", "val"), "without labels"),
+        (lambda f: f.create_dataset("stray", data=[1]), "expected a trial group"),
+    ],
+)
+def test_read_compact_session_rejects_corrupted_files(compact_file: Path, mutate, message) -> None:
+    with h5py.File(compact_file, "r+") as file:
+        mutate(file)
+    with pytest.raises(data.DataValidationError, match=message):
+        data.read_compact_session(compact_file)
+
+
+def test_read_compact_session_accepts_valid_file(compact_file: Path) -> None:
+    trials = data.read_compact_session(compact_file)
+    assert [t.is_labelled for t in trials] == [True, True, False]
 
 
 def test_load_compact_and_session_filter(raw_root: Path, tmp_path: Path) -> None:
@@ -190,3 +276,28 @@ def test_iter_raw_sessions_detects_mislabelled_session(raw_root: Path) -> None:
         file["trial_0000"].attrs["session"] = "t15.2024.03.08"
     with pytest.raises(data.DataValidationError, match="labelled with"):
         list(data.iter_raw_sessions(raw_root))
+
+
+def test_ctc_min_frames_counts_repeated_labels() -> None:
+    assert data.ctc_min_frames([1, 2, 3]) == 3
+    assert data.ctc_min_frames([5, 5, 40, 5, 5, 5]) == 9
+    assert data.ctc_min_frames([]) == 0
+
+
+def test_compaction_error_separates_clipping_from_quantisation() -> None:
+    features = np.zeros((8, 2), np.float32)
+    features[:, 0] = 0.123  # quantised to 0.1 after averaging
+    features[:4, 1] = 20.0  # averages to 20 -> beyond the int8 range at scale 10
+    clipped, max_error = data.compaction_error(features, 4, 10.0)
+    assert clipped == 1
+    assert max_error == pytest.approx(0.023, abs=1e-6)
+    assert data.compaction_error(np.full((4, 1), 50.0, np.float32), 1, 10.0) == (4, 0.0)
+
+
+def test_max_ctc_stride_is_exact() -> None:
+    for n_bins in range(1, 40):
+        for frames in range(0, 12):
+            expected = max(
+                (s for s in range(1, n_bins + 1) if -(-n_bins // s) >= frames), default=0
+            )
+            assert data.max_ctc_stride(n_bins, frames) == expected, (n_bins, frames)

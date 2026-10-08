@@ -2,7 +2,7 @@
 
 Python project foundation with automated tests, CI, package delivery, and a PR-only
 development workflow. The dataset layer (loading, validation, splits and preprocessing)
-is complete (Davut's part). Model training, evaluation and reporting are not implemented yet.
+is in place (Davut's part). Model training, evaluation and reporting are not implemented yet.
 
 **Research topic:** "paralysis-machine-learning-pipeline with neuralink benefits noval model and article".
 The project asks what implanted, Neuralink-style brain–computer interfaces can do for
@@ -18,8 +18,12 @@ limitations. The full compact dataset (45 sessions, 9,498 labelled trials) and t
 pretrained RNN baseline are published as release assets under the `data-v1` tag:
 
 ```sh
-gh release download data-v1 --dir datasets/b2t25
+gh release download data-v1 --dir datasets/b2t25 --pattern SHA256SUMS --pattern b2t25-full-80ms.zip
+cd datasets/b2t25 && shasum -a 256 -c SHA256SUMS --ignore-missing && unzip -q b2t25-full-80ms.zip
 ```
+
+A Windows PowerShell version and the other archives are covered in the dataset README,
+under *Getting the release assets*.
 
 ```python
 from paralysis_pipeline.data import load_compact
@@ -32,7 +36,7 @@ trials = load_compact("datasets/b2t25/mini")  # or datasets/b2t25/full after dow
 | Team Member | Main Responsibility | Suggested Modules | Status |
 |---|---|---|---|
 | **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` | Open |
-| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` | **Completed** ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)) |
+| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` | Assigned tasks done ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)); compaction-effect experiment pending with Kıraç |
 | **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
 
 ### Kıraç  Models and pipeline
@@ -50,33 +54,58 @@ What you need from the dataset layer:
 | Train / val / test assignment | `datasets/b2t25/splits/splits.csv` (`split_standard`) |
 | Long-term (months after implant) experiment | `split_chronological`: train before 2025; `calibration` and `test` from 2025 |
 | Per-session normalisation fitted on train only | `preprocessing.SessionStandardizer` |
-| CTC batches (padding, lengths, session index for day layers) | `preprocessing.make_batch` |
+| Stable session → index mapping for day layers (save it with the model) | `preprocessing.SessionVocabulary` |
+| CTC batches (padding, lengths, session index) | `preprocessing.make_batch(trials, vocabulary)` |
+| CTC length headroom and maximum model time stride at 80 ms | `metadata/compaction_report.csv`; keep stride 1 or report dropped trials |
 | Output classes | 41 CTC classes: `data.PHONEMES`, `metadata/phonemes.csv` |
-| Pretrained GRU baseline (checkpoint, config, log) | release asset `t15-pretrained-rnn-baseline.zip`, `datasets/b2t25/baseline/args.yaml` |
-| Baseline on our exact test trials | release asset `b2t25-native-20ms-val.zip` (20 ms, the baseline's input rate) |
-| Baseline reference PER per session | `datasets/b2t25/metadata/baseline_per_session.csv` (best average 0.101) |
+| Pretrained GRU baseline (checkpoint, config, log), external reference only | release asset `t15-pretrained-rnn-baseline.zip`, `datasets/b2t25/baseline/args.yaml` |
+| Test trials at the baseline's 20 ms input rate (int8-quantised, not the original floats) | release asset `b2t25-native-20ms-val.zip` |
+| Published baseline PER per session (external reference) | `datasets/b2t25/metadata/baseline_per_session.csv` (best average 0.101) |
+| Rules for final model comparisons | dataset README, *Evaluation contract* |
+
+The pretrained checkpoint is **not an independent test** on our split. It was selected on
+the official validation partition, which our test set comes from, and it was trained on
+all sessions including 2025. A clean comparison means training and tuning a baseline on
+our `train`/`val`, then evaluating every model once on the same `test` trial IDs. Open
+experiments in Kıraç's scope:
+
+- [ ] Train and tune a baseline on our splits, following the evaluation contract.
+- [ ] Run a controlled comparison of float 20 ms, int8 20 ms and int8 80 ms inputs. Until
+  this is done, the effect of compaction on decoding is unverified.
 
 Agreed interface: evaluation outputs should carry `trial_id` so they can be joined to
 `metadata/trials.csv` (post-implant day, corpus) for reporting.
 
 ### Davut  Dataset and preprocessing
 
-**Status: completed.** Every Davut task below is done and delivered in
+**Status:** every assigned task below is done and delivered in
 [PR #9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9). The team's data is in
 [`datasets/b2t25/`](datasets/b2t25/README.md), and the large files are in the
 [`data-v1` release](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1).
 
+Not yet established: whether 80 ms / int8 compaction preserves decoding accuracy.
+Measuring this needs model training, so the experiment is listed under Kıraç. The dataset
+README documents the measured quantisation and clipping effects and marks the decoding
+effect as unverified.
+
 - [x] Find a suitable dataset and document its source, license, and limitations.
   See [`datasets/b2t25/README.md`](datasets/b2t25/README.md) (Dryad, CC0, Card et al. 2024).
 - [x] Implement data loading and schema/label validation: `data.py`
-  (`read_raw_file`, `load_compact`, `DataValidationError`).
+  (`read_raw_file`, `load_compact`, `DataValidationError`). The raw and compact loaders
+  validate label dtype, shape, range, `seq_len` and padding, split names, file headers
+  and group identities before converting anything.
 - [x] Define and implement the training/test split and validation strategy: `split.py`.
   Splits are block-level with sentence-overlap exclusion; standard and chronological
-  protocols are written to `splits/splits.csv` with a fixed seed.
+  protocols are written to `splits/splits.csv` with a fixed seed. `check_no_leakage`
+  validates table completeness and partition names, and checks every pair that must be
+  independent, including val–test. It also confirms that chronological training uses no
+  future session.
 - [x] Implement preprocessing appropriate to the dataset: `preprocessing.py`, plus
   80 ms / int8 compaction in `data.py` and the dataset build in `build.py`.
 - [x] Ensure preprocessing learns only from training data: `SessionStandardizer` fits on
-  training trials only and is covered by tests.
+  training trials only and is covered by tests. It accumulates statistics incrementally
+  (measured: ≤ 5.1 MiB extra on the full train partition). `SessionVocabulary` keeps day
+  indices stable across batches.
 - [x] Write tests for data loading, preprocessing, and data splitting
   (`tests/test_data.py`, `test_split.py`, `test_preprocessing.py`, `test_build.py`,
   `test_supplementary.py`).
@@ -100,7 +129,8 @@ What you need from the dataset layer:
 | Data section numbers (sessions, trials, hours, corpora, timeline) | `metadata/sessions.csv`, `metadata/trials.csv` |
 | Electrode arrays and feature types (methods figure) | `metadata/feature_layout.csv` |
 | Split sizes and leakage controls (methodology) | `datasets/b2t25/README.md` → *Splits* |
-| Decoding performance versus post-implant day (baseline) | `metadata/baseline_per_session.csv` joined with `metadata/sessions.csv` |
+| Decoding performance versus post-implant day (published baseline, external reference with disclosed overlap) | `metadata/baseline_per_session.csv` joined with `metadata/sessions.csv` |
+| Compaction effects and evaluation rules (methods, limitations) | dataset README, *Compaction effects* and *Evaluation contract* |
 | Real-world patient benefit (daily use hours, words per minute, the participant's own ratings) | `supplementary/personal_use_days.csv`, `supplementary/personal_use_sentences.csv` |
 | Real-time decoding accuracy over time (online WER/PER per day) | `supplementary/copy_task_online_days.csv`, `supplementary/copy_task_online.csv` |
 

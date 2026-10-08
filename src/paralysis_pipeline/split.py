@@ -150,32 +150,67 @@ def assign_chronological(
     return assignment
 
 
-def check_no_leakage(
-    refs: Sequence[TrialRef], assignment: dict[str, str], held_out: Iterable[str] = ("val", "test")
-) -> None:
-    """Raise if a held-out set shares a recording block or a sentence with training data."""
+INDEPENDENT_PAIRS: dict[str, tuple[tuple[str, str], ...]] = {
+    "standard": (("train", "val"), ("train", "test"), ("val", "test")),
+    "chronological": (
+        ("train", "val"),
+        ("calibration", "val"),
+        ("train", "test"),
+        ("val", "test"),
+        ("calibration", "test"),
+    ),
+}
+"""Partition pairs that must share no recording block and no normalised sentence."""
+
+ALLOWED_SPLITS = {"standard": STANDARD_SPLITS, "chronological": CHRONOLOGICAL_SPLITS}
+
+
+def check_no_leakage(refs: Sequence[TrialRef], assignment: dict[str, str], protocol: str) -> None:
+    """Validate an assignment table and raise if dependent partitions overlap.
+
+    The table must cover exactly the given trials with the protocol's partition names.
+    Every pair in :data:`INDEPENDENT_PAIRS` must be disjoint in blocks and sentences. For
+    the chronological protocol, every train/val session must precede every
+    calibration/test session, so no future session is seen during training.
+    """
+    if protocol not in INDEPENDENT_PAIRS:
+        raise ValueError(f"unknown protocol {protocol!r}")
     by_id = {r.trial_id: r for r in refs}
-    fit_sets = {"train", "calibration"}
-    fit_refs = [by_id[tid] for tid, split in assignment.items() if split in fit_sets]
-    fit_blocks = {(r.session, r.block) for r in fit_refs}
-    fit_sentences = {normalize_sentence(r.sentence) for r in fit_refs}
-    for name in held_out:
-        held = [by_id[tid] for tid, split in assignment.items() if split == name]
-        shared_blocks = {(r.session, r.block) for r in held} & fit_blocks
-        if shared_blocks:
-            raise ValueError(
-                f"{name} shares blocks with training data: {sorted(shared_blocks)[:3]}"
-            )
-        if any(normalize_sentence(r.sentence) in fit_sentences for r in held):
-            raise ValueError(f"{name} shares sentences with training data")
+    unknown = set(assignment) - set(by_id)
+    missing = set(by_id) - set(assignment)
+    if unknown or missing:
+        raise ValueError(
+            f"assignment does not match trials: {len(unknown)} unknown, {len(missing)} missing"
+        )
+    bad_names = set(assignment.values()) - set(ALLOWED_SPLITS[protocol])
+    if bad_names:
+        raise ValueError(f"invalid {protocol} partition names: {sorted(bad_names)}")
+
+    members: dict[str, list[TrialRef]] = {}
+    for trial_id, name in assignment.items():
+        members.setdefault(name, []).append(by_id[trial_id])
+    blocks = {n: {(r.session, r.block) for r in rs} for n, rs in members.items()}
+    sentences = {n: {normalize_sentence(r.sentence) for r in rs} for n, rs in members.items()}
+    for first, second in INDEPENDENT_PAIRS[protocol]:
+        shared = blocks.get(first, set()) & blocks.get(second, set())
+        if shared:
+            raise ValueError(f"{first} and {second} share blocks: {sorted(shared)[:3]}")
+        if sentences.get(first, set()) & sentences.get(second, set()):
+            raise ValueError(f"{first} and {second} share sentences")
+
+    if protocol == "chronological":
+        past = [r.session for n in ("train", "val") for r in members.get(n, [])]
+        future = [r.session for n in ("calibration", "test") for r in members.get(n, [])]
+        if past and future and max(map(session_date, past)) >= min(map(session_date, future)):
+            raise ValueError("chronological train/val sessions overlap future sessions")
 
 
 def split_table(refs: Sequence[TrialRef], cutoff: date = DEFAULT_CUTOFF) -> list[dict[str, str]]:
     """Return one row per trial with both protocol assignments, after leakage checks."""
     standard = assign_standard(refs)
     chronological = assign_chronological(refs, cutoff)
-    check_no_leakage(refs, standard)
-    check_no_leakage(refs, chronological)
+    check_no_leakage(refs, standard, "standard")
+    check_no_leakage(refs, chronological, "chronological")
     return [
         {
             "trial_id": r.trial_id,

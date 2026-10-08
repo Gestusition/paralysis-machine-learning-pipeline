@@ -50,6 +50,16 @@ def test_build_writes_team_dataset_folder(
     assert row["source_split"] == "val"
     assert len(row["phonemes"].split()) == int(row["n_phonemes"])
 
+    assert int(row["n_bins"]) == -(-int(row["n_raw_steps"]) // 4)
+    assert int(row["ctc_min_bins"]) >= int(row["n_phonemes"])
+    assert row["clipped_values"] == "0"
+    assert float(row["max_quant_error"]) <= 0.05
+    report = _read(out / "metadata" / "compaction_report.csv")
+    assert [r["session"] for r in report] == ["t15.2023.08.13", "t15.2024.03.08", "t15.2025.03.14"]
+    assert report[0]["bin_ms"] == "80" and report[0]["n_trials"] == "16"
+    assert int(report[0]["max_feasible_stride"]) >= int(float(report[0]["min_bins_per_ctc_frame"]))
+    assert 0 <= int(report[0]["infeasible_at_stride_2"]) <= int(report[0]["infeasible_at_stride_4"])
+
     sessions = _read(out / "metadata" / "sessions.csv")
     assert [s["n_test_unlabelled"] for s in sessions] == ["1", "1", "1"]
     assert sessions[0]["n_train"] == "12" and sessions[0]["n_val"] == "4"

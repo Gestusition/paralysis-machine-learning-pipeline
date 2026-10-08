@@ -47,6 +47,21 @@ TRIAL_COLUMNS = (
     "n_words",
     "sentence",
     "phonemes",
+    "n_bins",
+    "ctc_min_bins",
+    "clipped_values",
+    "max_quant_error",
+)
+REPORT_COLUMNS = (
+    "session",
+    "n_trials",
+    "bin_ms",
+    "clipped_values",
+    "max_quant_error",
+    "min_bins_per_ctc_frame",
+    "max_feasible_stride",
+    "infeasible_at_stride_2",
+    "infeasible_at_stride_4",
 )
 
 
@@ -67,8 +82,14 @@ def read_block_corpora(path: Path) -> dict[tuple[str, int], str]:
         }
 
 
-def trial_row(trial: data.Trial, corpora: dict[tuple[str, int], str]) -> dict[str, object]:
+def trial_row(
+    trial: data.Trial,
+    corpora: dict[tuple[str, int], str],
+    bin_factor: int = DEFAULT_BIN_FACTOR,
+    scale: float = DEFAULT_SCALE,
+) -> dict[str, object]:
     day = data.session_date(trial.session)
+    clipped, max_error = data.compaction_error(trial.features, bin_factor, scale)
     sentence = trial.sentence or ""
     phonemes = trial.phonemes if trial.phonemes is not None else []
     return {
@@ -86,6 +107,10 @@ def trial_row(trial: data.Trial, corpora: dict[tuple[str, int], str]) -> dict[st
         "n_words": len(sentence.split()),
         "sentence": sentence,
         "phonemes": data.phonemes_to_text(phonemes),
+        "n_bins": -(-trial.features.shape[0] // bin_factor),
+        "ctc_min_bins": data.ctc_min_frames(phonemes),
+        "clipped_values": clipped,
+        "max_quant_error": round(max_error, 4),
     }
 
 
@@ -96,6 +121,40 @@ def count_test_trials(raw_root: Path) -> Counter[str]:
         with h5py.File(path, "r") as file:
             counts[path.parent.name] = len(file)
     return counts
+
+
+def compaction_report(
+    trial_rows: Sequence[dict[str, object]], bin_ms: int
+) -> list[dict[str, object]]:
+    """Per-session clipping, quantisation error and CTC length headroom at ``bin_ms``.
+
+    ``max_feasible_stride`` is the largest integer time stride a model can apply to the
+    compact inputs while every labelled trial still has enough CTC frames
+    (``ceil(n_bins / stride) >= ctc_min_bins``).
+    """
+    grouped: dict[str, list[dict[str, object]]] = defaultdict(list)
+    for row in trial_rows:
+        grouped[str(row["session"])].append(row)
+    rows = []
+    for session in sorted(grouped):
+        items = grouped[session]
+        lengths = [(int(r["n_bins"]), int(r["ctc_min_bins"])) for r in items]
+        ratio = min(n / m for n, m in lengths)
+        strides = [data.max_ctc_stride(n, m) for n, m in lengths]
+        rows.append(
+            {
+                "session": session,
+                "n_trials": len(items),
+                "bin_ms": bin_ms,
+                "clipped_values": sum(int(r["clipped_values"]) for r in items),
+                "max_quant_error": max(float(r["max_quant_error"]) for r in items),
+                "min_bins_per_ctc_frame": round(ratio, 3),
+                "max_feasible_stride": min(strides),
+                "infeasible_at_stride_2": sum(s < 2 for s in strides),
+                "infeasible_at_stride_4": sum(s < 4 for s in strides),
+            }
+        )
+    return rows
 
 
 def session_rows(
@@ -147,11 +206,16 @@ def build(
             data.write_compact_session(
                 held_out, out / "native_20ms" / f"{session}.h5", bin_factor=1, scale=scale
             )
-        trial_rows.extend(trial_row(t, corpora) for t in trials)
+        trial_rows.extend(trial_row(t, corpora, bin_factor, scale) for t in trials)
         refs.extend(split.TrialRef.from_trial(t) for t in trials)
 
     metadata = out / "metadata"
     write_csv(metadata / "trials.csv", trial_rows, TRIAL_COLUMNS)
+    write_csv(
+        metadata / "compaction_report.csv",
+        compaction_report(trial_rows, data.RAW_BIN_MS * bin_factor),
+        REPORT_COLUMNS,
+    )
     sessions = session_rows(trial_rows, count_test_trials(raw_root))
     write_csv(metadata / "sessions.csv", sessions, sessions[0].keys())
     if blocks_csv.resolve() != (metadata / "blocks.csv").resolve():

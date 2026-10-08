@@ -52,7 +52,7 @@ def test_standard_split_uses_official_val_as_test_without_leakage(raw_root: Path
     excluded = [by_id[t] for t, s in assignment.items() if s == "excluded"]
     assert {r.source_split for r in excluded} == {"val"}
     assert all(by_id[t].source_split == "val" for t, s in assignment.items() if s == "test")
-    split.check_no_leakage(refs, assignment)
+    split.check_no_leakage(refs, assignment, "standard")
 
 
 def test_chronological_split_holds_out_future_sessions(raw_root: Path) -> None:
@@ -65,7 +65,7 @@ def test_chronological_split_holds_out_future_sessions(raw_root: Path) -> None:
     assert assignment["t15.2025.03.14_b01_t000"] == "excluded"
     past = {s for t, s in assignment.items() if not t.startswith("t15.2025")}
     assert past <= {"train", "val", "unused", "excluded"}
-    split.check_no_leakage(refs, assignment)
+    split.check_no_leakage(refs, assignment, "chronological")
     with pytest.raises(ValueError, match="both sides"):
         split.assign_chronological(refs, cutoff=date(2030, 1, 1))
 
@@ -94,13 +94,65 @@ def test_split_input_validation() -> None:
         split.assign_standard([_ref(s, 1, 0, "test", "a")])
 
 
+def _table(refs, *names):
+    return {r.trial_id: n for r, n in zip(refs, names, strict=True)}
+
+
 def test_check_no_leakage_detects_shared_blocks_and_sentences() -> None:
     s = "t15.2023.08.13"
     refs = [_ref(s, 1, 0, "train", "a"), _ref(s, 1, 1, "train", "b"), _ref(s, 2, 0, "val", "a")]
-    with pytest.raises(ValueError, match="blocks"):
-        split.check_no_leakage(refs, {refs[0].trial_id: "train", refs[1].trial_id: "test"})
-    with pytest.raises(ValueError, match="sentences"):
-        split.check_no_leakage(refs, {refs[0].trial_id: "train", refs[2].trial_id: "test"})
+    with pytest.raises(ValueError, match="train and test share blocks"):
+        split.check_no_leakage(refs, _table(refs, "train", "test", "excluded"), "standard")
+    with pytest.raises(ValueError, match="train and test share sentences"):
+        split.check_no_leakage(refs, _table(refs, "train", "excluded", "test"), "standard")
+
+
+def test_check_no_leakage_compares_validation_with_test() -> None:
+    s = "t15.2023.08.13"
+    refs = [_ref(s, 1, 0, "train", "a"), _ref(s, 2, 0, "val", "b"), _ref(s, 2, 1, "val", "c")]
+    with pytest.raises(ValueError, match="val and test share blocks"):
+        split.check_no_leakage(refs, _table(refs, "train", "val", "test"), "standard")
+    refs = [_ref(s, 1, 0, "train", "a"), _ref(s, 2, 0, "val", "b"), _ref(s, 3, 0, "val", "B!")]
+    with pytest.raises(ValueError, match="val and test share sentences"):
+        split.check_no_leakage(refs, _table(refs, "train", "val", "test"), "standard")
+
+
+@pytest.mark.parametrize(
+    ("table", "message"),
+    [
+        ({"t15.2023.08.13_b01_t000": "train"}, "1 missing"),
+        (
+            {"t15.2023.08.13_b01_t000": "train", "t15.2023.08.13_b02_t000": "test", "x": "val"},
+            "1 unknown",
+        ),
+        (
+            {"t15.2023.08.13_b01_t000": "train", "t15.2023.08.13_b02_t000": "holdout"},
+            "invalid standard partition names",
+        ),
+        (
+            {"t15.2023.08.13_b01_t000": "train", "t15.2023.08.13_b02_t000": "calibration"},
+            "invalid standard partition names",
+        ),
+    ],
+)
+def test_check_no_leakage_rejects_malformed_assignments(table, message) -> None:
+    s = "t15.2023.08.13"
+    refs = [_ref(s, 1, 0, "train", "a"), _ref(s, 2, 0, "val", "b")]
+    with pytest.raises(ValueError, match=message):
+        split.check_no_leakage(refs, table, "standard")
+    with pytest.raises(ValueError, match="unknown protocol"):
+        split.check_no_leakage(refs, _table(refs, "train", "test"), "random")
+
+
+def test_chronological_guard_rejects_future_sessions_in_training() -> None:
+    refs = [
+        _ref("t15.2025.03.14", 1, 0, "train", "a"),
+        _ref("t15.2023.08.13", 1, 0, "train", "b"),
+        _ref("t15.2024.03.08", 2, 0, "val", "c"),
+    ]
+    with pytest.raises(ValueError, match="overlap future sessions"):
+        split.check_no_leakage(refs, _table(refs, "train", "calibration", "test"), "chronological")
+    split.check_no_leakage(refs, _table(refs, "test", "train", "val"), "chronological")
 
 
 def test_split_table_has_both_protocols(raw_root: Path) -> None:

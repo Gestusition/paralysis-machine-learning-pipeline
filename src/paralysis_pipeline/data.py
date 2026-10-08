@@ -126,11 +126,63 @@ def _validate_features(features: np.ndarray, where: str) -> None:
         raise DataValidationError(f"{where}: non-finite feature values")
 
 
-def _validate_phonemes(ids: np.ndarray, where: str) -> None:
-    if ids.size == 0:
+def _integer_attr(attrs: h5py.AttributeManager, name: str, where: str, minimum: int) -> int:
+    if name not in attrs:
+        raise DataValidationError(f"{where}: missing attribute {name!r}")
+    value = attrs[name]
+    if isinstance(value, bool | np.bool_) or not isinstance(value, int | np.integer):
+        raise DataValidationError(f"{where}: attribute {name!r} must be an integer, got {value!r}")
+    if value < minimum:
+        raise DataValidationError(f"{where}: attribute {name!r} must be >= {minimum}, got {value}")
+    return int(value)
+
+
+def _check_integer_vector(values: np.ndarray, where: str) -> None:
+    if values.ndim != 1:
+        raise DataValidationError(f"{where}: phoneme labels must be 1-D, got {values.shape}")
+    if not np.issubdtype(values.dtype, np.integer):
+        raise DataValidationError(f"{where}: phoneme labels must be integers, got {values.dtype}")
+
+
+def _validate_label_array(values: np.ndarray, where: str) -> np.ndarray:
+    """Check shape, dtype and range of an unpadded label array before narrowing it."""
+    _check_integer_vector(values, where)
+    if values.size == 0:
         raise DataValidationError(f"{where}: empty phoneme label")
-    if ids.min() < 1 or ids.max() > WORD_BOUNDARY_ID:
+    if values.min() < 1 or values.max() > WORD_BOUNDARY_ID:
         raise DataValidationError(f"{where}: phoneme ids outside 1..{WORD_BOUNDARY_ID}")
+    return values.astype(np.uint8)
+
+
+def _validate_sentence(value: object, where: str) -> str:
+    sentence = _decode_attr(value).strip()
+    if not sentence:
+        raise DataValidationError(f"{where}: empty sentence label")
+    return sentence
+
+
+def _read_raw_labels(
+    group: h5py.Group, where: str, source_split: str
+) -> tuple[np.ndarray | None, str | None]:
+    attrs = group.attrs
+    label_fields = {"seq_class_ids" in group, "seq_len" in attrs, "sentence_label" in attrs}
+    if label_fields == {False}:
+        if source_split != "test":
+            raise DataValidationError(f"{where}: {source_split} trial without labels")
+        return None, None
+    if label_fields != {True}:
+        raise DataValidationError(
+            f"{where}: seq_class_ids, seq_len and sentence_label must all be present"
+        )
+    padded = group["seq_class_ids"][()]
+    _check_integer_vector(padded, where)
+    seq_len = _integer_attr(attrs, "seq_len", where, minimum=1)
+    if seq_len > padded.shape[0]:
+        raise DataValidationError(f"{where}: seq_len {seq_len} exceeds {padded.shape[0]} labels")
+    if np.any(padded[seq_len:] != 0):
+        raise DataValidationError(f"{where}: non-zero labels after seq_len (padding must be 0)")
+    phonemes = _validate_label_array(padded[:seq_len], where)
+    return phonemes, _validate_sentence(attrs["sentence_label"], where)
 
 
 def read_raw_file(path: Path | str, source_split: str | None = None) -> list[Trial]:
@@ -147,34 +199,26 @@ def read_raw_file(path: Path | str, source_split: str | None = None) -> list[Tri
             group = file[key]
             where = f"{path}:{key}"
             attrs = group.attrs
-            for name in ("session", "block_num", "trial_num", "n_time_steps"):
-                if name not in attrs:
-                    raise DataValidationError(f"{where}: missing attribute {name!r}")
+            if "session" not in attrs:
+                raise DataValidationError(f"{where}: missing attribute 'session'")
+            block = _integer_attr(attrs, "block_num", where, minimum=0)
+            trial = _integer_attr(attrs, "trial_num", where, minimum=0)
+            n_steps = _integer_attr(attrs, "n_time_steps", where, minimum=1)
             if "input_features" not in group:
                 raise DataValidationError(f"{where}: missing input_features")
             features = np.asarray(group["input_features"][:], dtype=np.float32)
             _validate_features(features, where)
-            if int(attrs["n_time_steps"]) != features.shape[0]:
+            if n_steps != features.shape[0]:
                 raise DataValidationError(f"{where}: n_time_steps does not match features")
             session = _decode_attr(attrs["session"])
             session_date(session)
-
-            phonemes = None
-            sentence = None
-            if "seq_class_ids" in group:
-                if "seq_len" not in attrs or "sentence_label" not in attrs:
-                    raise DataValidationError(f"{where}: labels without seq_len/sentence_label")
-                phonemes = np.asarray(group["seq_class_ids"][: int(attrs["seq_len"])], np.uint8)
-                _validate_phonemes(phonemes, where)
-                sentence = _decode_attr(attrs["sentence_label"]).strip()
-            elif source_split != "test":
-                raise DataValidationError(f"{where}: {source_split} trial without labels")
+            phonemes, sentence = _read_raw_labels(group, where, source_split)
 
             trials.append(
                 Trial(
                     session=session,
-                    block=int(attrs["block_num"]),
-                    trial=int(attrs["trial_num"]),
+                    block=block,
+                    trial=trial,
                     source_split=source_split,
                     features=features,
                     phonemes=phonemes,
@@ -223,6 +267,35 @@ def dequantize(values: np.ndarray, scale: float) -> np.ndarray:
     return values.astype(np.float32) / np.float32(scale)
 
 
+def ctc_min_frames(labels: Iterable[int]) -> int:
+    """Fewest output frames a CTC alignment needs: one per label plus a blank per repeat."""
+    ids = [int(i) for i in labels]
+    return len(ids) + sum(a == b for a, b in zip(ids, ids[1:], strict=False))
+
+
+def max_ctc_stride(n_bins: int, min_frames: int) -> int:
+    """Largest time stride ``s`` with ``ceil(n_bins / s) >= min_frames`` (0 if none)."""
+    if min_frames > n_bins:
+        return 0
+    if min_frames <= 1:
+        return n_bins
+    return -(-n_bins // (min_frames - 1)) - 1
+
+
+def compaction_error(features: np.ndarray, bin_factor: int, scale: float) -> tuple[int, float]:
+    """Return ``(clipped values, max quantisation error of unclipped values)``.
+
+    Errors are measured against the time-averaged float features, so they isolate int8
+    quantisation and clipping from the separate change in temporal resolution.
+    """
+    averaged = downsample(features, bin_factor)
+    scaled = np.rint(averaged * scale)
+    clipped = np.abs(scaled) > 127
+    restored = dequantize(quantize(averaged, scale), scale)
+    error = np.abs(restored - averaged)[~clipped]
+    return int(clipped.sum()), float(error.max()) if error.size else 0.0
+
+
 def write_compact_session(
     trials: list[Trial], path: Path | str, *, bin_factor: int, scale: float
 ) -> None:
@@ -267,37 +340,88 @@ def write_compact_session(
                 group.attrs["sentence"] = trial.sentence or ""
 
 
+def _compact_header(file: h5py.File, path: Path) -> tuple[str, int, float]:
+    where = str(path)
+    for name in ("format_version", "session", "bin_ms", "scale"):
+        if name not in file.attrs:
+            raise DataValidationError(f"{where}: missing file attribute {name!r}")
+    version = _integer_attr(file.attrs, "format_version", where, minimum=0)
+    if version != COMPACT_FORMAT_VERSION:
+        raise DataValidationError(f"{where}: unsupported compact format version {version}")
+    session = _decode_attr(file.attrs["session"])
+    session_date(session)
+    bin_ms = _integer_attr(file.attrs, "bin_ms", where, minimum=RAW_BIN_MS)
+    if bin_ms % RAW_BIN_MS:
+        raise DataValidationError(f"{where}: bin_ms {bin_ms} is not a multiple of {RAW_BIN_MS}")
+    scale = file.attrs["scale"]
+    if isinstance(scale, bool | np.bool_) or not isinstance(scale, int | float | np.number):
+        raise DataValidationError(f"{where}: scale must be a number, got {scale!r}")
+    if not np.isfinite(scale) or scale <= 0:
+        raise DataValidationError(f"{where}: scale must be positive and finite, got {scale}")
+    return session, bin_ms, float(scale)
+
+
+def _read_compact_trial(
+    group: object, key: str, session: str, bin_ms: int, scale: float, where: str
+) -> Trial:
+    if not isinstance(group, h5py.Group):
+        raise DataValidationError(f"{where}: expected a trial group")
+    attrs = group.attrs
+    block = _integer_attr(attrs, "block", where, minimum=0)
+    trial = _integer_attr(attrs, "trial", where, minimum=0)
+    n_raw_steps = _integer_attr(attrs, "n_raw_steps", where, minimum=1)
+    if "source_split" not in attrs:
+        raise DataValidationError(f"{where}: missing attribute 'source_split'")
+    source_split = _decode_attr(attrs["source_split"])
+    if source_split not in SOURCE_SPLITS:
+        raise DataValidationError(f"{where}: unknown source split {source_split!r}")
+    expected_key = f"{session}_b{block:02d}_t{trial:03d}"
+    if key != expected_key:
+        raise DataValidationError(f"{where}: group name does not match {expected_key}")
+
+    if "features" not in group:
+        raise DataValidationError(f"{where}: missing features")
+    stored = group["features"][()]
+    if stored.dtype != np.int8:
+        raise DataValidationError(f"{where}: features must be int8, got {stored.dtype}")
+    features = dequantize(stored, scale)
+    _validate_features(features, where)
+    expected_bins = -(-n_raw_steps // (bin_ms // RAW_BIN_MS))
+    if features.shape[0] != expected_bins:
+        raise DataValidationError(
+            f"{where}: {features.shape[0]} bins, expected {expected_bins} from n_raw_steps"
+        )
+
+    if ("phonemes" in group) != ("sentence" in attrs):
+        raise DataValidationError(f"{where}: phonemes and sentence must be stored together")
+    phonemes = sentence = None
+    if "phonemes" in group:
+        phonemes = _validate_label_array(group["phonemes"][()], where)
+        sentence = _validate_sentence(attrs["sentence"], where)
+    elif source_split != "test":
+        raise DataValidationError(f"{where}: {source_split} trial without labels")
+    return Trial(
+        session=session,
+        block=block,
+        trial=trial,
+        source_split=source_split,
+        features=features,
+        bin_ms=bin_ms,
+        phonemes=phonemes,
+        sentence=sentence,
+        n_raw_steps=n_raw_steps,
+    )
+
+
 def read_compact_session(path: Path | str) -> list[Trial]:
-    """Read a compact session file back into float32 :class:`Trial` objects."""
+    """Read and validate a compact session file into float32 :class:`Trial` objects."""
     path = Path(path)
-    trials: list[Trial] = []
     with h5py.File(path, "r") as file:
-        if int(file.attrs.get("format_version", -1)) != COMPACT_FORMAT_VERSION:
-            raise DataValidationError(f"{path}: unsupported compact format version")
-        session = _decode_attr(file.attrs["session"])
-        bin_ms = int(file.attrs["bin_ms"])
-        scale = float(file.attrs["scale"])
-        for key in file:
-            group = file[key]
-            features = dequantize(group["features"][:], scale)
-            _validate_features(features, f"{path}:{key}")
-            phonemes = np.asarray(group["phonemes"][:], np.uint8) if "phonemes" in group else None
-            trials.append(
-                Trial(
-                    session=session,
-                    block=int(group.attrs["block"]),
-                    trial=int(group.attrs["trial"]),
-                    source_split=_decode_attr(group.attrs["source_split"]),
-                    features=features,
-                    bin_ms=bin_ms,
-                    phonemes=phonemes,
-                    sentence=_decode_attr(group.attrs["sentence"])
-                    if phonemes is not None
-                    else None,
-                    n_raw_steps=int(group.attrs["n_raw_steps"]),
-                )
-            )
-    return trials
+        session, bin_ms, scale = _compact_header(file, path)
+        return [
+            _read_compact_trial(file[key], key, session, bin_ms, scale, f"{path}:{key}")
+            for key in file
+        ]
 
 
 def compact_files(directory: Path | str, sessions: Iterable[str] | None = None) -> list[Path]:

@@ -6,8 +6,13 @@ is small enough to live in the repository. The full compact dataset and the pret
 baseline are published as GitHub release assets (tag
 [`data-v1`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1)).
 
-**Status:** complete. Built and documented by Davut as the dataset, preprocessing and
-splitting owner. Every Davut task in the main [README](../../README.md) is done.
+**Status:** Davut's dataset, preprocessing and splitting tasks are done (see the main
+[README](../../README.md)). Two experiments are still open and owned by Kıraç (model
+development). Until they are run, their results are **unverified**:
+
+1. Whether the 80 ms / int8 compaction preserves decoding performance compared with
+   20 ms input (see *Compaction effects*).
+2. A clean baseline trained and tuned on our splits (see *Evaluation contract*).
 
 ## Why this dataset fits the project
 
@@ -60,8 +65,9 @@ These are useful context for the article's discussion of patient benefit:
   is not used. Our test set is built from the official validation files (see *Splits*).
 - **Already normalised:** each feature is z-scored online against the preceding 20
   trials. Raw firing rates are not available.
-- **Compact format is lossy:** features are averaged to 80 ms bins and quantised to
-  0.1 SD (max error 0.05 SD; correlation with the float data ≥ 0.998 on checked trials).
+- **Compact format is lossy** in two separate ways: lower time resolution (80 ms) and
+  int8 quantisation. See *Compaction effects*. Its effect on decoding accuracy has not
+  been measured yet.
 - **Uneven coverage:** early sessions use small vocabularies (`50-Word`, `Freq words`).
   Later sessions mostly use Switchboard sentences. There is a gap between July 2024 and
   January 2025.
@@ -70,18 +76,19 @@ These are useful context for the article's discussion of patient benefit:
 
 | Path | In git | What it is |
 |---|---|---|
-| `metadata/trials.csv` | yes | One row per labelled trial (9,498): ids, date, post-implant day, block, corpus, duration, sentence, phoneme sequence |
+| `metadata/trials.csv` | yes | One row per labelled trial (9,498): ids, date, post-implant day, block, corpus, duration, sentence, phoneme sequence, compact bin count, minimum CTC frames, clipped values, maximum quantisation error |
+| `metadata/compaction_report.csv` | yes | Per session: clipped values, maximum quantisation error, CTC length headroom and the largest feasible model time stride at 80 ms |
 | `metadata/sessions.csv` | yes | One row per session: trial counts per source split, corpora, minutes of attempted speech |
 | `metadata/blocks.csv` | yes | Official block description (date, block, corpus, split) |
 | `metadata/feature_layout.csv` | yes | Meaning of each of the 512 feature columns |
 | `metadata/phonemes.csv` | yes | CTC class id → ARPAbet phoneme (0 = blank, 40 = word boundary `\|`) |
-| `metadata/baseline_per_session.csv` | yes | Per-session phoneme error rate (PER) of the pretrained RNN baseline at its best validation step |
+| `metadata/baseline_per_session.csv` | yes | Per-session phoneme error rate (PER) of the pretrained RNN baseline at its best validation step. This is an external reference, not an independent test (see *Baseline reference*) |
 | `splits/splits.csv` | yes | `trial_id`, `split_standard`, `split_chronological` |
 | `supplementary/` | yes | Real-world use and online decoding results as CSV (see *Supplementary*) |
 | `baseline/args.yaml` | yes | Training configuration of the pretrained baseline |
 | `mini/` | yes | 3 compact sessions (day 27, 235, 606; 43 MB) for quick development |
 | `full/` | release | All 45 sessions, compact 80 ms int8 (`b2t25-full-80ms.zip`, 686 MB) |
-| `native_20ms/` | release | Official val trials at the original 20 ms resolution (`b2t25-native-20ms-val.zip`, 362 MB). Use these to run the pretrained baseline on our test set |
+| `native_20ms/` | release | Official val trials at the original 20 ms **time resolution**, still **int8-quantised** (0.1 SD steps). They are not the original float features (`b2t25-native-20ms-val.zip`, 362 MB). Use them to run the pretrained baseline at its native input rate |
 | — | release | `t15-pretrained-rnn-baseline.zip` (485 MB): baseline checkpoint, args and training log |
 
 Summary: 45 sessions, 9,498 labelled trials, 46.5 hours of attempted speech, 8,573
@@ -89,13 +96,31 @@ distinct sentences, median 6 words (16.9 s) per trial.
 
 ### Getting the release assets
 
+Always download `SHA256SUMS` together with the archive, and verify the archive **before**
+extracting it. macOS / Linux:
+
 ```sh
-gh release download data-v1 --pattern 'b2t25-full-80ms.zip' --dir datasets/b2t25
-cd datasets/b2t25 && unzip b2t25-full-80ms.zip && shasum -a 256 -c SHA256SUMS --ignore-missing
+gh release download data-v1 --dir datasets/b2t25 --pattern SHA256SUMS --pattern b2t25-full-80ms.zip
+cd datasets/b2t25
+shasum -a 256 -c SHA256SUMS --ignore-missing
+unzip -q b2t25-full-80ms.zip
 ```
 
-Download `b2t25-native-20ms-val.zip` and `t15-pretrained-rnn-baseline.zip` the same
-way when you need them. Extracted folders are git-ignored.
+Windows PowerShell (not yet run on Windows; please report problems):
+
+```powershell
+gh release download data-v1 --dir datasets/b2t25 --pattern SHA256SUMS --pattern b2t25-full-80ms.zip
+Set-Location datasets/b2t25
+$name = "b2t25-full-80ms.zip"
+$expected = ((Get-Content SHA256SUMS | Where-Object { $_ -like "*  $name" }) -split "\s+")[0]
+$actual = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
+if ($actual -ne $expected) { throw "Checksum mismatch for $name" }
+Expand-Archive $name -DestinationPath .
+```
+
+For the other archives, replace the file name with `b2t25-native-20ms-val.zip` or
+`t15-pretrained-rnn-baseline.zip`, or pass several `--pattern` options. Downloaded
+archives and extracted folders are git-ignored.
 
 ## Features
 
@@ -115,6 +140,18 @@ and `scale=10`. Each trial is a group named `<session>_b<block>_t<trial>` contai
 - `phonemes`: uint8 class ids 1–40, unpadded
 - attributes `block`, `trial`, `source_split` (`train`/`val`), `sentence`, `n_raw_steps`
 
+`read_compact_session` and `load_compact` validate every file before returning it:
+
+- the header: version, session name, `bin_ms` as a multiple of 20, and a positive finite
+  `scale`
+- every group name against its block and trial attributes
+- `source_split`, the bin count implied by `n_raw_steps`, and int8 features
+- labels: 1-D integer arrays with ids 1–40 and a non-empty sentence
+
+Any violation raises `DataValidationError`. The raw loader applies the same label rules
+to the original arrays before narrowing their dtype. It also requires `seq_len` to be an
+integer within the stored length, with zero padding after it.
+
 Read the files with the loader instead of decoding them by hand:
 
 ```python
@@ -131,8 +168,18 @@ The official test files have no labels, so **official val becomes our test set**
 Validation is carved from the official training data as whole blocks, never as single
 trials. Every session keeps at least one training block. Any held-out trial whose
 sentence (normalised for case and punctuation) also appears in a set it is evaluated
-against is marked `excluded`. `split.check_no_leakage` verifies that no block or
-sentence is shared.
+against is marked `excluded`.
+
+`split.check_no_leakage(refs, assignment, protocol)` guards every split table:
+
+- The table must cover exactly the known trials and use only the protocol's partition
+  names.
+- These pairs must share no block and no sentence: train–val, train–test and val–test.
+  The chronological protocol also checks calibration–val and calibration–test.
+- In the chronological protocol, every train/val session must precede every
+  calibration/test session.
+
+Both committed tables pass this guard.
 
 | `split_standard` | trials | use |
 |---|---|---|
@@ -142,7 +189,10 @@ sentence is shared.
 | `excluded` | 288 | repeated sentences (leakage guard) |
 
 `split_chronological` (cutoff 2025-01-01) addresses the long-term question: train on
-the first ~16 months, then test on sessions recorded 7–20 months later.
+the first ~16 months, then test on sessions recorded 7–20 months later. A result counts
+as evidence of generalisation to future sessions only if the model saw **no 2025
+session** during training or tuning. Report zero-shot results (no 2025 data at all)
+separately from results that use the `calibration` pool.
 
 | `split_chronological` | trials | use |
 |---|---|---|
@@ -169,20 +219,110 @@ train = [t for t in trials if splits[t.trial_id] == "train"]
 
 - `SessionStandardizer`: per-session z-scoring **fitted on training trials only**.
   Sessions not seen during fitting (for example chronological test days) use the pooled
-  training statistics.
+  training statistics. Statistics are accumulated one trial at a time with a numerically
+  stable parallel update. The population standard deviation and the `min_std` floor are
+  unchanged, and tests check equivalence with the whole-array calculation. Measured on
+  the full standard train partition (7,243 trials, 2.98 GiB of float32 features in
+  memory): fitting allocated at most 5.1 MiB beyond the loaded trials and took 6.6 s.
+  The previous version's float64 copy would have needed about 6.0 GiB (estimate, not
+  measured).
 - `gaussian_smooth`: stateless temporal smoothing. The baseline used σ = 2 bins at
   20 ms, which is about 0.5 bins at 80 ms.
-- `make_batch`: zero-pads trials into CTC-ready arrays (features, lengths, labels,
-  label lengths, session index for day-specific layers).
+- `SessionVocabulary`: a fixed session → index mapping for day-specific layers. Create
+  it once per experiment from the training trials and save it with the model
+  (`vocab.save("sessions.json")`). With `unseen="error"` (default), an unknown session
+  raises an error. With `unseen="dedicated"`, all unseen sessions share one reserved
+  extra index (`vocab.size` counts it). Another day's index is never reused.
+- `make_batch(trials, vocabulary)`: zero-pads trials into CTC-ready arrays (features,
+  lengths, labels, label lengths, session index). The vocabulary is required, so session
+  indices are stable across batches.
 
-## Baseline reference
+```python
+from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary, make_batch
+
+vocab = SessionVocabulary.from_trials(train)  # once per experiment
+vocab.save("artifacts/sessions.json")
+scaler = SessionStandardizer().fit(train)
+batch = make_batch(scaler.transform(train[:16]), vocab)
+```
+
+## Compaction effects
+
+The compact format applies two separate transformations. Each was measured on all
+9,498 labelled trials (`metadata/compaction_report.csv`, per-trial columns in
+`trials.csv`):
+
+| Effect | What it changes | Measured |
+|---|---|---|
+| Temporal averaging (20 ms → 80 ms) | Time resolution. Within-80 ms dynamics are lost by design; this is not an approximation error | Not quantified as an error. Its effect on decoding is **unverified** (owner: Kıraç) |
+| int8 quantisation (0.1 SD steps) | Value precision, measured against the time-averaged float values | Max absolute error 0.050 SD on every trial |
+| Clipping (outside ±12.7 SD) | Values that do not fit int8 | 0 clipped values. The source features never exceed ±10 |
+
+The 0.05 SD bound holds only for unclipped values; clipped values could have larger
+errors. The build therefore counts clipped values per trial. The earlier correlation
+check (≥ 0.998 on 24 trials of one session) compared compact values with time-averaged
+floats. It measures quantisation only, not the effect of averaging.
+
+`native_20ms/` keeps the 20 ms time resolution but uses the same int8 quantisation
+(max error 0.050 SD, 0 clipped values over its 1,426 trials). Running the pretrained
+baseline on it is therefore an input change from the original float features, and
+results must disclose this.
+
+**CTC feasibility and model stride.** CTC needs at least one output frame per phoneme,
+plus one extra frame for every repeated adjacent phoneme (`ctc_min_bins`). At 80 ms,
+every trial is feasible. The tightest trial has 1.22 bins per required frame. If a
+model further reduces time resolution:
+
+- with stride 2, 1 trial becomes infeasible
+- with stride 3, 5 trials
+- with stride 4, 11 trials
+
+(exact criterion: `ceil(n_bins / stride) >= ctc_min_bins`)
+
+The baseline's stride of 4 at 20 ms gives the same 80 ms output rate as a stride-1
+model on compact inputs. Models on 80 ms inputs should therefore keep stride 1, or
+report how many trials they drop.
+
+A controlled comparison is still pending (owner: Kıraç). It should use the same trials,
+splits and training settings, and compare float 20 ms, int8 20 ms and int8 80 ms
+inputs. Until then, the effect of compaction on decoding accuracy is unverified.
+
+## Baseline reference (external, not an independent test)
 
 The pretrained baseline is a 5-layer GRU (768 units) with day-specific input layers,
-trained on 20 ms features. Its best average validation PER is **0.101** (batch
-96,000). Per-session PER ranges from 0.012 to 0.306; see
+trained on 20 ms features by the dataset authors. Its best average validation PER is
+**0.101** (batch 96,000). Per-session PER ranges from 0.012 to 0.306; see
 `metadata/baseline_per_session.csv`, which keeps the log's own `val`/`test` labels in
-`log_split`. These numbers come from the original authors' log, not from our split. For a
-fair comparison, run the checkpoint on our standard `test` trials from `native_20ms/`.
+`log_split`.
+
+Treat these numbers, and any result of running this checkpoint, as an **external
+reference only**:
+
+- **Checkpoint-selection overlap.** The checkpoint was selected on the official
+  validation partition. Our standard `test` set is a subset of that same partition, so
+  evaluating the checkpoint on our test set is not an independent final test.
+- **Future sessions seen.** The checkpoint was trained on all 45 sessions, including
+  2025 (`baseline/args.yaml`). It cannot be evidence for chronological generalisation.
+- **Input change.** `native_20ms/` is int8-quantised, not the original float input.
+
+## Evaluation contract
+
+Final model comparisons in the article must follow this protocol:
+
+1. **Train** every compared model, including a baseline reimplementation, on `train` of
+   the chosen protocol only.
+2. **Select and tune** checkpoints, hyperparameters and preprocessing on `val` only.
+   Fit `SessionStandardizer` on `train` only.
+3. **Evaluate once** on `test`, with the same `trial_id` set and the same metrics (PER;
+   WER if a language model is added) for every model. Disclose input resolution (20 or
+   80 ms), quantisation and any dropped trials.
+4. **Chronological protocol:** models must not see any 2025 session in steps 1–2. Use
+   `calibration` trials only in explicitly labelled recalibration experiments, and
+   report zero-shot results separately.
+5. **Outputs** carry `trial_id`, so results join to `metadata/trials.csv`.
+
+Training the baseline and running these experiments is model development (owner:
+Kıraç). This dataset layer provides the splits, guards and documentation for them.
 
 ## Rebuilding
 
