@@ -11,6 +11,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = [
     "h5py>=3.14,<4",
     "numpy>=2.3,<3",
+    "torch==2.10.0",
 ]
 
 [dependency-groups]
@@ -50,3 +51,11 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.hatch.build.targets.sdist]
 exclude = ["datasets", "brain-to-text-25"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
