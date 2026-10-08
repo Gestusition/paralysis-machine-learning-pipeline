@@ -9,6 +9,7 @@ import csv
 import hashlib
 import json
 import platform
+from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import h5py
 from paralysis_pipeline.dataset import CompactDataset
 from paralysis_pipeline.evaluate import evaluate, write_evaluation
 from paralysis_pipeline.model import ModelConfig
+from paralysis_pipeline.representations import open_dataset
 from paralysis_pipeline.split import TrialRef, check_no_leakage
 from paralysis_pipeline.train import (
     TrainConfig,
@@ -63,9 +65,14 @@ def validate_experiment(
     rates = set()
     inputs = []
     for path in sorted({dataset.info(tid).path for tid in indexed}):
-        with h5py.File(path, "r") as file:
-            rates.add(int(file.attrs["bin_ms"]))
-        inputs.append({"file": path.name, "sha256": file_digest(path)})
+        if hasattr(dataset, "representation"):
+            rates.add(dataset.bin_ms)
+            filename = f"{path.parent.name}/{path.name}"
+        else:
+            with h5py.File(path, "r") as file:
+                rates.add(int(file.attrs["bin_ms"]))
+            filename = path.name
+        inputs.append({"file": filename, "sha256": file_digest(path)})
     if len(rates) != 1:
         raise ValueError("mixed input resolutions are not a controlled experiment")
     return {
@@ -76,7 +83,7 @@ def validate_experiment(
         "metadata_sha256": file_digest(metadata),
         "inputs": inputs,
         "bin_ms": rates.pop(),
-        "representation": "int8-dequantized",
+        "representation": getattr(dataset, "representation", "int8-dequantized"),
         "stride": 1,
         "dropped_trials": [],
         "indexed_ids_sha256": ids_digest(indexed),
@@ -109,13 +116,26 @@ def train_plan(
         )
         for r in runs
     ]
-    with CompactDataset(plan["data"], plan["splits"]) as dataset:
-        provenance = validate_experiment(
-            dataset, Path(plan["splits"]), Path(plan["metadata"]), protocol
-        )
+    with ExitStack() as stack:
+        datasets, provenances = {}, {}
+        for run in runs:
+            kind = run.get("representation", plan.get("representation", "compact80"))
+            if kind not in datasets:
+                datasets[kind] = stack.enter_context(
+                    open_dataset(plan["data"], plan["splits"], kind, plan.get("sessions"))
+                )
+                provenances[kind] = validate_experiment(
+                    datasets[kind], Path(plan["splits"]), Path(plan["metadata"]), protocol
+                )
+        dataset = next(iter(datasets.values()))
         train_ids, val_ids = dataset.ids("train", protocol), dataset.ids("val", protocol)
         if not train_ids or not val_ids:
             raise ValueError("selected data needs both train and val trials")
+        for view in datasets.values():
+            if set(view.ids("train", protocol)) != set(train_ids) or set(
+                view.ids("val", protocol)
+            ) != set(val_ids):
+                raise ValueError("representation views must use the same train/validation IDs")
         if resume:
             saved_plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
             if saved_plan != plan:
@@ -124,7 +144,9 @@ def train_plan(
             out.mkdir(parents=True, exist_ok=False)
         (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         summaries = {}
-        for name, model, training in parsed:
+        for run, (name, model, training) in zip(runs, parsed, strict=True):
+            kind = run.get("representation", plan.get("representation", "compact80"))
+            dataset, provenance = datasets[kind], provenances[kind]
             print(f"Training {name}: {asdict(model)}", flush=True)
             summaries[name] = train(
                 dataset,
@@ -160,6 +182,7 @@ def compare(
     out: Path,
     device: str = "cpu",
     batch_size: int = 16,
+    sessions: list[str] | None = None,
 ) -> dict:
     """Freeze checkpoints/IDs before the first test feature read; never overwrite a final.
 
@@ -171,12 +194,22 @@ def compare(
     seed_everything(TrainConfig(device=device))
     checkpoints = [load_checkpoint(r / "best.pt", device) for r in runs]
     protocol = checkpoints[0][3]["provenance"]["protocol"]
-    with CompactDataset(data, splits) as dataset:
-        provenance = validate_experiment(dataset, splits, metadata, protocol)
-        test_ids = dataset.ids("test", protocol)
+    with ExitStack() as stack:
+        datasets, provenances = [], []
+        for _, _, _, payload in checkpoints:
+            kind = payload["provenance"]["representation"]
+            kind = "compact80" if kind == "int8-dequantized" else kind
+            view = stack.enter_context(open_dataset(data, splits, kind, sessions))
+            datasets.append(view)
+            provenances.append(validate_experiment(view, splits, metadata, protocol))
+        test_ids = sorted(datasets[0].ids("test", protocol))
         if not test_ids:
             raise ValueError("no test trials in the selected data")
-        for _, _, _, payload in checkpoints:
+        for (_, _, _, payload), dataset, provenance in zip(
+            checkpoints, datasets, provenances, strict=True
+        ):
+            if sorted(dataset.ids("test", protocol)) != test_ids:
+                raise ValueError("representation views must use identical final test IDs")
             if payload["provenance"] != provenance:
                 raise ValueError("checkpoint input/split provenance differs from evaluation")
             if payload["train_ids"] != dataset.ids("train", protocol) or payload[
@@ -196,7 +229,9 @@ def compare(
         ledger_path = out / "comparison.json"
         ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
         results = {}
-        for run, (model, vocab, scaler, payload) in zip(runs, checkpoints, strict=True):
+        for run, (model, vocab, scaler, payload), dataset, provenance in zip(
+            runs, checkpoints, datasets, provenances, strict=True
+        ):
             metrics, records = evaluate(model, dataset, test_ids, vocab, scaler, batch_size, device)
             metrics |= {
                 "protocol": protocol,
@@ -234,12 +269,20 @@ def main(argv: list[str] | None = None) -> None:
     testing.add_argument("--out", type=Path, required=True)
     testing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     testing.add_argument("--batch-size", type=int, default=16)
+    testing.add_argument("--sessions", nargs="+")
     args = parser.parse_args(argv)
     if args.command == "train":
         result = train_plan(args.config, args.out, args.device, resume=args.resume)
     else:
         result = compare(
-            args.runs, args.data, args.splits, args.metadata, args.out, args.device, args.batch_size
+            args.runs,
+            args.data,
+            args.splits,
+            args.metadata,
+            args.out,
+            args.device,
+            args.batch_size,
+            args.sessions,
         )
     print(json.dumps(result, indent=2))
 
