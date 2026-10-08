@@ -221,6 +221,24 @@ def test_independent_workers_cannot_collide_or_select_incomplete_runs(experiment
     first_result = pipeline.train_plan(path, root, only=["asg"], resume=True)
     assert first_result["selection_pending"] is True
     assert not (root / "selection.json").exists()
+    with FileLock(str(root / ".asg.training.lock"), timeout=0):
+        with pytest.raises(Timeout):
+            pipeline.compare(
+                [root / "asg"],
+                Path(plan["data"]),
+                Path(plan["splits"]),
+                Path(plan["metadata"]),
+                tmp_path / "locked-final",
+            )
+    with pytest.raises(FileNotFoundError):
+        pipeline.compare(
+            [root / "asg", root / "second"],
+            Path(plan["data"]),
+            Path(plan["splits"]),
+            Path(plan["metadata"]),
+            tmp_path / "partial-final",
+        )
+    assert not (tmp_path / "partial-final").exists()
     with pytest.raises(FileNotFoundError):
         pipeline.select_plan(path, root)
     pipeline.train_plan(path, root, only=["second"], resume=True)

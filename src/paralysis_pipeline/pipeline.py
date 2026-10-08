@@ -232,9 +232,13 @@ def compare(
     if not runs or len({r.name for r in runs}) != len(runs):
         raise ValueError("comparison needs uniquely named runs")
     seed_everything(TrainConfig(device=device))
-    checkpoints = [load_checkpoint(r / "best.pt", device) for r in runs]
-    protocol = checkpoints[0][3]["provenance"]["protocol"]
     with ExitStack() as stack:
+        for run in runs:
+            stack.enter_context(FileLock(str(run.parent / f".{run.name}.training.lock"), timeout=0))
+            # A best.pt can exist during tuning. Only completed runs may enter a final.
+            json.loads((run / "summary.json").read_text(encoding="utf-8"))
+        checkpoints = [load_checkpoint(r / "best.pt", device) for r in runs]
+        protocol = checkpoints[0][3]["provenance"]["protocol"]
         datasets, provenances = [], []
         for _, _, _, payload in checkpoints:
             kind = payload["provenance"]["representation"]

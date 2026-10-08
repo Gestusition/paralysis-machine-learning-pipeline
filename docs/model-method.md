@@ -145,6 +145,10 @@ then evaluates every model on exactly those IDs. Existing final output directori
 never overwritten. A failed final keeps its `started` ledger and partial outputs; do
 not silently retry or interpret partial results as a completed comparison. This guard
 prevents accidental reruns in the same directory, not deliberate test reuse elsewhere.
+Final comparison requires completed-run summaries and holds the same run locks while
+loading, hashing and evaluating checkpoints. It rejects active training writers before
+any test feature access, preventing checkpoint changes between the frozen hash and the
+actual decoded weights.
 
 Each model produces:
 
