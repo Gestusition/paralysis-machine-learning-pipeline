@@ -13,8 +13,9 @@ speak, using implanted microelectrodes, and pairs each recording with the senten
 were trying to say. That makes it a direct testbed for decoding intended speech from the
 motor cortex:
 
-- **Participant:** T15, a man with ALS who has severe dysarthria (paralysis of the speech
-  muscles), enrolled in the BrainGate2 clinical trial.
+- **Participant:** T15, a 45-year-old man with ALS who has tetraparesis (weakness of all
+  four limbs) and severe dysarthria (paralysis of the speech muscles). He is enrolled in
+  the BrainGate2 clinical trial (NCT00912041).
 - **Implant:** four 64-electrode Utah arrays (256 electrodes) in the left ventral
   precentral gyrus. Like Neuralink's N1, this is an intracortical device that records
   spiking activity. It is **not** Neuralink data, and the article should describe it as
@@ -22,6 +23,17 @@ motor cortex:
 - **Time span:** 45 sessions from post-implant day 25 to day 636 (about 20 months). This
   supports long-term questions such as how decoding holds up over months and how much
   recalibration a patient would need.
+
+### Published clinical results (Card et al., 2024)
+
+These are useful context for the article's discussion of patient benefit:
+
+- On day 25 after implantation, the first day of use, accuracy was 99.6% with a
+  50-word vocabulary after 30 minutes of calibration.
+- On the second day, after 1.4 more hours of training, accuracy was 90.2% with a
+  125,000-word vocabulary.
+- Over 8.4 months, accuracy stayed at 97.5%. He used the system in self-paced
+  conversation at about 32 words per minute for more than 248 cumulative hours.
 
 ## Source, license, citation
 
