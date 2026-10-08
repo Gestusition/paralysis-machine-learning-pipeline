@@ -73,10 +73,11 @@ Agreed interface: evaluation outputs should carry `trial_id` so they can be join
 - [x] Ensure preprocessing learns only from training data: `SessionStandardizer` fits on
   training trials only and is covered by tests.
 - [x] Write tests for data loading, preprocessing, and data splitting
-  (`tests/test_data.py`, `test_split.py`, `test_preprocessing.py`, `test_build.py`).
-- [ ] Convert Dryad `t15_personalUse.pkl` and `t15_copyTask.pkl` for the article. These
-  files must be downloaded manually because Dryad blocks scripted downloads; the safe
-  loader is `supplementary.safe_load_pickle`.
+  (`tests/test_data.py`, `test_split.py`, `test_preprocessing.py`, `test_build.py`,
+  `test_supplementary.py`).
+- [x] Convert Dryad `t15_personalUse.pkl` and `t15_copyTask.pkl` for the article:
+  `supplementary.py` (restricted unpickler, checksum-verified inputs). Output is in
+  `datasets/b2t25/supplementary/`.
 
 ### Arda  Article and reporting
 
@@ -95,7 +96,8 @@ What you need from the dataset layer:
 | Electrode arrays and feature types (methods figure) | `metadata/feature_layout.csv` |
 | Split sizes and leakage controls (methodology) | `datasets/b2t25/README.md` → *Splits* |
 | Decoding performance versus post-implant day (baseline) | `metadata/baseline_per_session.csv` joined with `metadata/sessions.csv` |
-| Real-world patient benefit (conversation use, accuracy ratings) | pending: Dryad `t15_personalUse.pkl` (see Davut's open item) |
+| Real-world patient benefit (daily use hours, words per minute, the participant's own ratings) | `supplementary/personal_use_days.csv`, `supplementary/personal_use_sentences.csv` |
+| Real-time decoding accuracy over time (online WER/PER per day) | `supplementary/copy_task_online_days.csv`, `supplementary/copy_task_online.csv` |
 
 ### Shared agreements
 

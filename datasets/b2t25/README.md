@@ -73,6 +73,7 @@ These are useful context for the article's discussion of patient benefit:
 | `metadata/phonemes.csv` | yes | CTC class id → ARPAbet phoneme (0 = blank, 40 = word boundary `\|`) |
 | `metadata/baseline_per_session.csv` | yes | Per-session phoneme error rate (PER) of the pretrained RNN baseline at its best validation step |
 | `splits/splits.csv` | yes | `trial_id`, `split_standard`, `split_chronological` |
+| `supplementary/` | yes | Real-world use and online decoding results as CSV (see *Supplementary*) |
 | `baseline/args.yaml` | yes | Training configuration of the pretrained baseline |
 | `mini/` | yes | 3 compact sessions (day 27, 235, 606; 43 MB) for quick development |
 | `full/` | release | All 45 sessions, compact 80 ms int8 (`b2t25-full-80ms.zip`, 686 MB) |
@@ -190,11 +191,28 @@ uv run python -m paralysis_pipeline.build \
 
 The raw Dryad download goes in `brain-to-text-25/`, which is git-ignored.
 
-## Pending
+## Supplementary: real-world use and online decoding
 
-`t15_personalUse.pkl` (real-world conversation use, with the participant's own accuracy
-ratings) and `t15_copyTask.pkl` (online decoding results over time) are on the same
-Dryad page. They have not been converted yet because Dryad blocks scripted downloads.
-After someone downloads them manually into `brain-to-text-25/`, convert them with
-`paralysis_pipeline.supplementary.safe_load_pickle`, which refuses executable pickle
-content.
+`supplementary/` holds CSV conversions of two more files from the same Dryad record.
+The pickles were checked against Dryad's SHA-256 digests. They were opened with
+`supplementary.safe_load_pickle`, which refuses executable content. Regenerate them with:
+
+```sh
+uv run python -m paralysis_pipeline.supplementary --source brain-to-text-25 --out datasets/b2t25/supplementary
+```
+
+| File | Rows | Content |
+|---|---|---|
+| `personal_use_days.csv` | 81 | Daily hours of personal (conversation) use and number of sentences, post-implant days 25–251 |
+| `personal_use_sentences.csv` | 24,158 | One row per sentence spoken through the BCI in daily life: day, duration, words, words per minute, the participant's own correctness rating. Decoded text is withheld by the authors for privacy |
+| `copy_task_online.csv` | 1,718 | Real-time decoding during the copy task: cue vs decoded sentence, word and phoneme (pre-language-model) error counts. Logits were dropped |
+| `copy_task_online_days.csv` | 16 | WER and PER per day and vocabulary size |
+
+Key numbers (they reproduce the paper's figures):
+
+- 250.7 hours of real-world use over 81 days. The paper reports more than 248 hours.
+- Of 22,126 rated sentences, the participant rated 53.0% as correct, 32.3% as mostly
+  correct and 14.7% as incorrect. Median speaking rate was 32.6 words per minute.
+- Online WER was 0.44% with the 50-word vocabulary on day 25 (99.6% accuracy) and
+  9.8% with the 125,000-word vocabulary on day 27 (90.2%). Over all 125k-vocabulary
+  sentences WER was 4.5%.
