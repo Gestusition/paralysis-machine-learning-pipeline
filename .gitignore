@@ -37,4 +37,8 @@ Thumbs.db
 brain-to-text-25/
 datasets/b2t25/full/
 datasets/b2t25/native_20ms/
+# Downloaded data-v1 release assets and the extracted baseline
+datasets/b2t25/*.zip
+datasets/b2t25/SHA256SUMS
+datasets/b2t25/t15_pretrained_rnn_baseline/
 dist-data/
