@@ -6,8 +6,8 @@ is small enough to live in the repository. The full compact dataset and the pret
 baseline are published as GitHub release assets (tag
 [`data-v1`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1)).
 
-**Status:** Davut's dataset, preprocessing and splitting tasks are done (see the main
-[README](../../README.md)). Two experiments are still open and owned by Kıraç (model
+**Status:** Davut's dataset, preprocessing and splitting tasks are implemented and in
+review in PR #9 (see the main [README](../../README.md)). Two experiments are still open and owned by Kıraç (model
 development). Until they are run, their results are **unverified**:
 
 1. Whether the 80 ms / int8 compaction preserves decoding performance compared with
@@ -76,6 +76,7 @@ These are useful context for the article's discussion of patient benefit:
 
 | Path | In git | What it is |
 |---|---|---|
+| `manifest.json` | yes | Pinned dataset version, release tag, asset names, sizes, SHA-256 digests and target folders, used by the downloader |
 | `metadata/trials.csv` | yes | One row per labelled trial (9,498): ids, date, post-implant day, block, corpus, duration, sentence, phoneme sequence, compact bin count, minimum CTC frames, clipped values, maximum quantisation error |
 | `metadata/compaction_report.csv` | yes | Per session: clipped values, maximum quantisation error, CTC length headroom and the largest feasible model time stride at 80 ms |
 | `metadata/sessions.csv` | yes | One row per session: trial counts per source split, corpora, minutes of attempted speech |
@@ -94,33 +95,66 @@ These are useful context for the article's discussion of patient benefit:
 Summary: 45 sessions, 9,498 labelled trials, 46.5 hours of attempted speech, 8,573
 distinct sentences, median 6 words (16.9 s) per trial.
 
-### Getting the release assets
+### Setting up the data (one command)
 
-Always download `SHA256SUMS` together with the archive, and verify the archive **before**
-extracting it. macOS / Linux:
+`manifest.json` in this folder pins the dataset version, the release tag, every asset's
+size and SHA-256, and the folder each asset unpacks to. The downloader trusts only these
+pinned values:
+
+- Each download streams to `<name>.part` and is accepted only after size and digest
+  match the manifest.
+- An interrupted download keeps its `.part` file; a rerun resumes it (HTTP range) or
+  restarts.
+- A corrupt file is deleted and never used.
+- Each archive is verified again before extraction, unpacked with path-traversal and
+  file-count checks, then moved into place with a `.complete` marker.
+- A rerun skips anything already set up.
+
+The repository is private, so the downloader needs GitHub credentials: it reads
+`GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token`.
+
+macOS / Linux, from a clean checkout:
+
+```sh
+git clone https://github.com/Gestusition/paralysis-machine-learning-pipeline.git
+cd paralysis-machine-learning-pipeline
+uv sync --locked
+gh auth login          # once; or export GH_TOKEN=<token>
+uv run python -m paralysis_pipeline.download                                # full/ (654 MiB)
+uv run python -m paralysis_pipeline.download --include native20ms baseline  # optional extras
+```
+
+Windows PowerShell: the same commands with PowerShell syntax. These have **not yet been
+run on Windows**; the downloader itself is plain Python and was run on macOS.
+
+```powershell
+git clone https://github.com/Gestusition/paralysis-machine-learning-pipeline.git
+Set-Location paralysis-machine-learning-pipeline
+uv sync --locked
+gh auth login          # once; or $env:GH_TOKEN = "<token>"
+uv run python -m paralysis_pipeline.download
+uv run python -m paralysis_pipeline.download --include native20ms baseline
+```
+
+Options:
+
+- `--remove-archives` deletes each zip after a verified extraction.
+- `--root` and `--manifest` change the locations.
+
+The data lands in `datasets/b2t25/full/` (plus `native_20ms/` and
+`t15_pretrained_rnn_baseline/` when included). All of these are git-ignored.
+
+Measured on macOS, from a fresh clone, for `full/`: 654 MiB downloaded and verified in
+134 s; peak resident memory of the download process was 58 MiB. The second run printed
+"already set up" and downloaded nothing.
+
+Manual alternative with the GitHub CLI: download `SHA256SUMS` together with the
+archive, and verify **before** extracting:
 
 ```sh
 gh release download data-v1 --dir datasets/b2t25 --pattern SHA256SUMS --pattern b2t25-full-80ms.zip
-cd datasets/b2t25
-shasum -a 256 -c SHA256SUMS --ignore-missing
-unzip -q b2t25-full-80ms.zip
+cd datasets/b2t25 && shasum -a 256 -c SHA256SUMS --ignore-missing && unzip -q b2t25-full-80ms.zip
 ```
-
-Windows PowerShell (not yet run on Windows; please report problems):
-
-```powershell
-gh release download data-v1 --dir datasets/b2t25 --pattern SHA256SUMS --pattern b2t25-full-80ms.zip
-Set-Location datasets/b2t25
-$name = "b2t25-full-80ms.zip"
-$expected = ((Get-Content SHA256SUMS | Where-Object { $_ -like "*  $name" }) -split "\s+")[0]
-$actual = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
-if ($actual -ne $expected) { throw "Checksum mismatch for $name" }
-Expand-Archive $name -DestinationPath .
-```
-
-For the other archives, replace the file name with `b2t25-native-20ms-val.zip` or
-`t15-pretrained-rnn-baseline.zip`, or pass several `--pattern` options. Downloaded
-archives and extracted folders are git-ignored.
 
 ## Features
 
@@ -152,12 +186,62 @@ Any violation raises `DataValidationError`. The raw loader applies the same labe
 to the original arrays before narrowing their dtype. It also requires `seq_len` to be an
 integer within the stored length, with zero padding after it.
 
-Read the files with the loader instead of decoding them by hand:
+### Training on the full dataset: lazy access
+
+Use `paralysis_pipeline.dataset.CompactDataset` for full-data work:
+
+- It builds an index of all 9,498 trials from HDF5 attributes and shapes only. No
+  feature arrays are read at this point.
+- You select split IDs first.
+- It reads and validates a trial's arrays only when that trial or its batch is
+  requested.
+- Open files are capped by an LRU cache (`max_open_files`).
+- Pickling drops open handles, so each loader worker opens its own files.
+
+```python
+from paralysis_pipeline.dataset import CompactDataset
+from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary
+
+with CompactDataset(
+    "datasets/b2t25/full", "datasets/b2t25/splits/splits.csv", max_open_files=4
+) as ds:
+    train_ids = ds.ids("train")  # val/test: ds.ids("val"), ds.ids("test")
+    vocab = SessionVocabulary.from_sessions(ds.sessions(train_ids))
+    vocab.save("artifacts/sessions.json")  # keep with the model
+    scaler = SessionStandardizer().fit(ds.iter_trials(train_ids))  # streams train only
+    for epoch in range(n_epochs):
+        for batch in ds.iter_batches(train_ids, 32, vocab, scaler, shuffle=True, seed=epoch):
+            ...  # batch.features (B, T, 512), batch.labels, lengths, session_index
+```
+
+Tests check that:
+
+- building the index reads no arrays;
+- loading one trial reads only that trial;
+- fitting on train IDs never reads a validation or test trial;
+- the file-handle cache stays within its bound.
+
+Measured on the full dataset (macOS, single process, workers = 0). Index of 9,498 trials;
+all features as float32 would take 4.00 GiB:
+
+| Step | batch size | `max_open_files` | largest batch | peak RSS |
+|---|---|---|---|---|
+| build index | – | – | – | 70 MiB |
+| streaming `fit` over 7,243 train trials | – | 4 | – | 177 MiB |
+| one shuffled epoch, normalised and padded | 8 | 1 | 9.6 MiB | 257 MiB |
+| one shuffled epoch, normalised and padded | 32 | 4 | 38.3 MiB | 489 MiB |
+| one shuffled epoch, normalised and padded | 128 | 4 | 153.2 MiB | 1,226 MiB |
+
+Memory follows the batch size: each batch exists as loaded, normalised and padded
+copies. It does not follow the dataset size.
+
+For the 3-session `mini/` folder or for debugging, the eager helpers
+`load_compact` and `read_compact_session` are still available:
 
 ```python
 from paralysis_pipeline.data import load_compact
 
-trials = load_compact("datasets/b2t25/mini")  # or datasets/b2t25/full
+trials = load_compact("datasets/b2t25/mini")  # loads everything: mini/debug only
 t = trials[0]
 t.trial_id, t.features.shape, t.bin_ms, t.sentence, t.phonemes
 ```

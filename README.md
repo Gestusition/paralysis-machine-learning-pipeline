@@ -15,28 +15,40 @@ cortex recordings of a participant with paralysis.
 contains the Brain-to-Text '25 (BrainGate T15) metadata, train/val/test splits, a 3-session
 development subset, and documentation of the source, the CC0 license and the
 limitations. The full compact dataset (45 sessions, 9,498 labelled trials) and the
-pretrained RNN baseline are published as release assets under the `data-v1` tag:
+pretrained RNN baseline are published as release assets under the `data-v1` tag. Their
+sizes and SHA-256 digests are pinned in `datasets/b2t25/manifest.json`.
+
+One command downloads and verifies the full dataset into `datasets/b2t25/full/` (needs
+`gh auth login` or `GH_TOKEN`; the same commands work in PowerShell):
 
 ```sh
-gh release download data-v1 --dir datasets/b2t25 --pattern SHA256SUMS --pattern b2t25-full-80ms.zip
-cd datasets/b2t25 && shasum -a 256 -c SHA256SUMS --ignore-missing && unzip -q b2t25-full-80ms.zip
+uv run python -m paralysis_pipeline.download                                # full/
+uv run python -m paralysis_pipeline.download --include native20ms baseline  # optional
 ```
 
-A Windows PowerShell version and the other archives are covered in the dataset README,
-under *Getting the release assets*.
+Train with lazy, split-aware access, so memory follows the batch, not the dataset:
 
 ```python
-from paralysis_pipeline.data import load_compact
+from paralysis_pipeline.dataset import CompactDataset
+from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary
 
-trials = load_compact("datasets/b2t25/mini")  # or datasets/b2t25/full after download
+with CompactDataset("datasets/b2t25/full", "datasets/b2t25/splits/splits.csv") as ds:
+    train_ids = ds.ids("train")
+    vocab = SessionVocabulary.from_sessions(ds.sessions(train_ids))
+    scaler = SessionStandardizer().fit(ds.iter_trials(train_ids))
+    for batch in ds.iter_batches(train_ids, 32, vocab, scaler, shuffle=True, seed=0):
+        ...
 ```
+
+The dataset README has the details: *Setting up the data* and *Training on the full
+dataset*.
 
 ## Team responsibilities
 
 | Team Member | Main Responsibility | Suggested Modules | Status |
 |---|---|---|---|
 | **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` | Open |
-| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` | Assigned tasks done ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)); compaction-effect experiment pending with Kıraç |
+| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Implemented, in review ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)); compaction-effect experiment pending with Kıraç |
 | **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
 
 ### Kıraç  Models and pipeline
@@ -50,7 +62,9 @@ What you need from the dataset layer:
 
 | Need | Where |
 |---|---|
-| Trials (features `(T, 512)` at 80 ms, phoneme ids, sentence, session) | `load_compact("datasets/b2t25/full")`, or `mini/` for quick runs |
+| Download and verify the full dataset into the repo | `uv run python -m paralysis_pipeline.download` (pinned `manifest.json`) |
+| Trials for full training (lazy, split-aware, bounded memory) | `dataset.CompactDataset`: `ids(split)`, `iter_trials`, `iter_batches` |
+| Quick experiments on 3 sessions | `load_compact("datasets/b2t25/mini")` (eager, mini/debug only) |
 | Train / val / test assignment | `datasets/b2t25/splits/splits.csv` (`split_standard`) |
 | Long-term (months after implant) experiment | `split_chronological`: train before 2025; `calibration` and `test` from 2025 |
 | Per-session normalisation fitted on train only | `preprocessing.SessionStandardizer` |
@@ -78,8 +92,9 @@ Agreed interface: evaluation outputs should carry `trial_id` so they can be join
 
 ### Davut  Dataset and preprocessing
 
-**Status:** every assigned task below is done and delivered in
-[PR #9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9). The team's data is in
+**Status:** every assigned task below is implemented in
+[PR #9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9), which is
+under review. The team's data is in
 [`datasets/b2t25/`](datasets/b2t25/README.md), and the large files are in the
 [`data-v1` release](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1).
 
@@ -102,13 +117,19 @@ effect as unverified.
   future session.
 - [x] Implement preprocessing appropriate to the dataset: `preprocessing.py`, plus
   80 ms / int8 compaction in `data.py` and the dataset build in `build.py`.
+- [x] Reproducible data acquisition and bounded-memory access:
+  - `download.py` downloads the pinned `manifest.json` assets with streaming, resume
+    and checksum verification before extraction.
+  - `dataset.py` provides lazy, split-aware trial access with a bounded file cache.
+  - Measured on the full dataset (4.00 GiB as float32): 58 MiB peak during download,
+    and 489 MiB peak RSS for an epoch at batch size 32.
 - [x] Ensure preprocessing learns only from training data: `SessionStandardizer` fits on
   training trials only and is covered by tests. It accumulates statistics incrementally
   (measured: ≤ 5.1 MiB extra on the full train partition). `SessionVocabulary` keeps day
   indices stable across batches.
 - [x] Write tests for data loading, preprocessing, and data splitting
   (`tests/test_data.py`, `test_split.py`, `test_preprocessing.py`, `test_build.py`,
-  `test_supplementary.py`).
+  `test_supplementary.py`, `test_dataset.py`, `test_download.py`).
 - [x] Convert Dryad `t15_personalUse.pkl` and `t15_copyTask.pkl` for the article:
   `supplementary.py` (restricted unpickler, checksum-verified inputs). Output is in
   `datasets/b2t25/supplementary/`.
