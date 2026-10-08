@@ -1,0 +1,222 @@
+"""Train/tune without test access; freeze a comparison before final test decoding.
+
+python -m paralysis_pipeline.pipeline train --config experiments/standard.json --out artifacts/run
+python -m paralysis_pipeline.pipeline compare --runs artifacts/run/gru artifacts/run/asg --out ...
+"""
+
+import argparse
+import csv
+import hashlib
+import json
+import platform
+from dataclasses import asdict
+from pathlib import Path
+
+import h5py
+
+from paralysis_pipeline.dataset import CompactDataset
+from paralysis_pipeline.evaluate import evaluate, write_evaluation
+from paralysis_pipeline.model import ModelConfig
+from paralysis_pipeline.split import TrialRef, check_no_leakage
+from paralysis_pipeline.train import TrainConfig, ids_digest, load_checkpoint, train
+
+
+def file_digest(path: Path | str) -> str:
+    with Path(path).open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def validate_experiment(
+    dataset: CompactDataset, splits: Path, metadata: Path, protocol: str
+) -> dict:
+    """Check complete split metadata without reading any held-out neural features."""
+    with splits.open(newline="", encoding="utf-8") as file:
+        split_rows = list(csv.DictReader(file))
+    assignments = {r["trial_id"]: r[f"split_{protocol}"] for r in split_rows}
+    if len(assignments) != len(split_rows):
+        raise ValueError("duplicate IDs in split table")
+    with metadata.open(newline="", encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    refs = [
+        TrialRef(r["trial_id"], r["session"], int(r["block"]), r["source_split"], r["sentence"])
+        for r in rows
+    ]
+    check_no_leakage(refs, assignments, protocol)
+    by_id = {r.trial_id: r for r in refs}
+    if len(by_id) != len(refs):
+        raise ValueError("duplicate IDs in trial metadata")
+    indexed = dataset.ids()
+    for tid in indexed:
+        info, ref = dataset.info(tid), by_id[tid]
+        if (info.session, info.block, info.source_split) != (
+            ref.session,
+            ref.block,
+            ref.source_split,
+        ):
+            raise ValueError("trial metadata does not match indexed dataset")
+    rates = set()
+    inputs = []
+    for path in sorted({dataset.info(tid).path for tid in indexed}):
+        with h5py.File(path, "r") as file:
+            rates.add(int(file.attrs["bin_ms"]))
+        inputs.append({"file": path.name, "sha256": file_digest(path)})
+    if len(rates) != 1:
+        raise ValueError("mixed input resolutions are not a controlled experiment")
+    return {
+        "dataset": "b2t25",
+        "version": "data-v1",
+        "protocol": protocol,
+        "splits_sha256": file_digest(splits),
+        "metadata_sha256": file_digest(metadata),
+        "inputs": inputs,
+        "bin_ms": rates.pop(),
+        "representation": "int8-dequantized",
+        "stride": 1,
+        "dropped_trials": [],
+        "indexed_ids_sha256": ids_digest(indexed),
+        "python": platform.python_version(),
+    }
+
+
+def train_plan(config_path: Path, out: Path, device: str | None = None) -> dict:
+    plan = json.loads(config_path.read_text(encoding="utf-8"))
+    protocol = plan.get("protocol", "standard")
+    runs = plan["runs"]
+    names = [r["name"] for r in runs]
+    if (
+        not names
+        or len(set(names)) != len(names)
+        or any(not n or Path(n).name != n or n in (".", "..") for n in names)
+    ):
+        raise ValueError("run names must be unique single directory names")
+    parsed = [
+        (
+            r["name"],
+            ModelConfig(**r.get("model", {})),
+            TrainConfig(**(r.get("training", {}) | ({"device": device} if device else {}))),
+        )
+        for r in runs
+    ]
+    with CompactDataset(plan["data"], plan["splits"]) as dataset:
+        provenance = validate_experiment(
+            dataset, Path(plan["splits"]), Path(plan["metadata"]), protocol
+        )
+        train_ids, val_ids = dataset.ids("train", protocol), dataset.ids("val", protocol)
+        if not train_ids or not val_ids:
+            raise ValueError("selected data needs both train and val trials")
+        out.mkdir(parents=True, exist_ok=False)
+        (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+        summaries = {}
+        for name, model, training in parsed:
+            print(f"Training {name}: {asdict(model)}", flush=True)
+            summaries[name] = train(
+                dataset, train_ids, val_ids, out / name, model, training, provenance
+            )
+        # Select one configuration within each declared comparison family, using val only.
+        families = {}
+        for run in runs:
+            family = run.get("family", run["name"])
+            current = families.get(family)
+            if current is None or summaries[run["name"]]["val_per"] < summaries[current]["val_per"]:
+                families[family] = run["name"]
+        result = {
+            "selected": families,
+            "runs": summaries,
+            "selection_metric": "validation corpus PER",
+        }
+        (out / "selection.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        return result
+
+
+def compare(
+    runs: list[Path],
+    data: Path,
+    splits: Path,
+    metadata: Path,
+    out: Path,
+    device: str = "cpu",
+    batch_size: int = 16,
+) -> dict:
+    """Freeze checkpoints/IDs before the first test feature read; never overwrite a final.
+
+    The on-disk ledger prevents accidental reruns in the same output. It cannot prevent
+    intentional reuse of test data in a different directory; research discipline still applies.
+    """
+    if not runs or len({r.name for r in runs}) != len(runs):
+        raise ValueError("comparison needs uniquely named runs")
+    checkpoints = [load_checkpoint(r / "best.pt", device) for r in runs]
+    protocol = checkpoints[0][3]["provenance"]["protocol"]
+    with CompactDataset(data, splits) as dataset:
+        provenance = validate_experiment(dataset, splits, metadata, protocol)
+        test_ids = dataset.ids("test", protocol)
+        if not test_ids:
+            raise ValueError("no test trials in the selected data")
+        for _, _, _, payload in checkpoints:
+            if payload["provenance"] != provenance:
+                raise ValueError("checkpoint input/split provenance differs from evaluation")
+            if payload["train_ids"] != dataset.ids("train", protocol) or payload[
+                "val_ids"
+            ] != dataset.ids("val", protocol):
+                raise ValueError("training/validation membership changed")
+            if set(test_ids) & (set(payload["train_ids"]) | set(payload["val_ids"])):
+                raise ValueError("test overlaps checkpoint training/validation")
+        ledger = {
+            "status": "started",
+            "test_ids": test_ids,
+            "test_ids_sha256": ids_digest(test_ids),
+            "protocol": protocol,
+            "checkpoints": {r.name: file_digest(r / "best.pt") for r in runs},
+        }
+        out.mkdir(parents=True, exist_ok=False)
+        ledger_path = out / "comparison.json"
+        ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+        results = {}
+        for run, (model, vocab, scaler, payload) in zip(runs, checkpoints, strict=True):
+            metrics, records = evaluate(model, dataset, test_ids, vocab, scaler, batch_size, device)
+            metrics |= {
+                "protocol": protocol,
+                "split": "test",
+                "decoder": "greedy_ctc",
+                "includes_word_boundary": True,
+                "test_ids_sha256": ids_digest(test_ids),
+                "selected_epoch": payload["epoch"],
+                "val_per": payload["val_metrics"]["per"],
+                "model_config": payload["model_config"],
+                "provenance": provenance,
+            }
+            write_evaluation(out / run.name, metrics, records)
+            results[run.name] = metrics
+        ledger |= {"status": "complete", "results": results}
+        ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+        return ledger
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    training = commands.add_parser("train", help="train/tune on train and val only")
+    training.add_argument("--config", type=Path, required=True)
+    training.add_argument("--out", type=Path, required=True)
+    training.add_argument("--device", choices=("cpu", "cuda"))
+    testing = commands.add_parser("compare", help="freeze a final, paired test comparison")
+    testing.add_argument("--runs", type=Path, nargs="+", required=True)
+    testing.add_argument("--data", type=Path, default=Path("datasets/b2t25/full"))
+    testing.add_argument("--splits", type=Path, default=Path("datasets/b2t25/splits/splits.csv"))
+    testing.add_argument(
+        "--metadata", type=Path, default=Path("datasets/b2t25/metadata/trials.csv")
+    )
+    testing.add_argument("--out", type=Path, required=True)
+    testing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    testing.add_argument("--batch-size", type=int, default=16)
+    args = parser.parse_args(argv)
+    if args.command == "train":
+        result = train_plan(args.config, args.out, args.device)
+    else:
+        result = compare(
+            args.runs, args.data, args.splits, args.metadata, args.out, args.device, args.batch_size
+        )
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

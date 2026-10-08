@@ -108,6 +108,44 @@ class SessionStandardizer:
     def transform(self, trials: Sequence[Trial]) -> list[Trial]:
         return [self.transform_trial(t) for t in trials]
 
+    def to_json(self) -> str:
+        """Portable train-only statistics saved with a decoder checkpoint."""
+        if self._pooled is None:
+            raise RuntimeError("cannot serialize an unfitted standardizer")
+        stats = {
+            s: {"mean": v.mean.tolist(), "std": v.std.tolist()} for s, v in self._sessions.items()
+        }
+        return json.dumps(
+            {
+                "min_std": self.min_std,
+                "sessions": stats,
+                "pooled": {"mean": self._pooled.mean.tolist(), "std": self._pooled.std.tolist()},
+            }
+        )
+
+    @classmethod
+    def from_json(cls, text: str) -> SessionStandardizer:
+        """Restore statistics without fitting on inference or held-out trials."""
+        payload = json.loads(text)
+        result = cls(payload["min_std"])
+
+        def parse(value: dict) -> _Stats:
+            mean = np.asarray(value["mean"], dtype=np.float32)
+            std = np.asarray(value["std"], dtype=np.float32)
+            if (
+                mean.shape != (512,)
+                or std.shape != mean.shape
+                or not np.isfinite(mean).all()
+                or not np.isfinite(std).all()
+                or (std <= 0).any()
+            ):
+                raise ValueError("invalid standardizer statistics")
+            return _Stats(mean, std)
+
+        result._sessions = {s: parse(v) for s, v in payload["sessions"].items()}
+        result._pooled = parse(payload["pooled"])
+        return result
+
 
 UNSEEN_POLICIES = ("error", "dedicated")
 

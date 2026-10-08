@@ -1,0 +1,218 @@
+"""Seeded training, validation-only selection and self-contained safe checkpoints."""
+
+import hashlib
+import json
+import math
+import os
+import random
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch import Tensor
+
+from paralysis_pipeline.dataset import CompactDataset
+from paralysis_pipeline.evaluate import evaluate
+from paralysis_pipeline.model import ModelConfig, PhonemeDecoder, time_mask
+from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary
+
+
+@dataclass(frozen=True)
+class TrainConfig:
+    epochs: int = 20
+    batch_size: int = 16
+    learning_rate: float = 0.001
+    weight_decay: float = 0.01
+    patience: int = 5
+    seed: int = 0
+    device: str = "cpu"
+    threads: int = 4
+    consistency_weight: float = 0.0
+    noise_std: float = 0.05
+
+    def __post_init__(self) -> None:
+        if min(self.epochs, self.batch_size, self.patience, self.threads) < 1:
+            raise ValueError("epochs, batch_size, patience and threads must be positive")
+        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
+            raise ValueError("learning_rate must be finite and positive")
+        if any(
+            not math.isfinite(v) or v < 0
+            for v in (self.weight_decay, self.consistency_weight, self.noise_std)
+        ):
+            raise ValueError("regularization settings must be finite and nonnegative")
+        if self.device not in ("cpu", "cuda"):
+            raise ValueError("device must be cpu or cuda")
+        if self.seed < 0 or self.seed >= 2**32:
+            raise ValueError("seed must be in [0, 2**32)")
+
+
+def seed_everything(config: TrainConfig) -> None:
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    random.seed(config.seed)
+    np.random.seed(config.seed)
+    torch.manual_seed(config.seed)
+    torch.set_num_threads(config.threads)
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cudnn.benchmark = False
+    if config.device == "cuda" and not torch.cuda.is_available():
+        raise ValueError("CUDA requested but unavailable; install a CUDA-enabled PyTorch wheel")
+
+
+def ids_digest(ids: list[str]) -> str:
+    return hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
+
+
+def ctc_loss(logits: Tensor, labels: Tensor, lengths: Tensor, label_lengths: Tensor) -> Tensor:
+    """Reject impossible alignments rather than hiding them with zero_infinity."""
+    repeats = (
+        (labels[:, 1:] == labels[:, :-1])
+        & time_mask((label_lengths - 1).clamp_min(0), labels.shape[1] - 1)
+    ).sum(-1)
+    if torch.any(label_lengths < 1) or torch.any(lengths < label_lengths + repeats):
+        raise ValueError("CTC-infeasible trial; keep stride 1 or disclose dropped trials")
+    active = labels[time_mask(label_lengths, labels.shape[1])]
+    if torch.any(active <= 0) or torch.any(active >= logits.shape[-1]):
+        raise ValueError("CTC targets must be nonblank class IDs")
+    # CPU CTC keeps CUDA training deterministic across supported backends. Autograd
+    # transfers gradients back to the device; no cuDNN zero-infinity shortcuts.
+    return torch.nn.functional.ctc_loss(
+        logits.log_softmax(-1).transpose(0, 1).cpu(),
+        labels.cpu(),
+        lengths.cpu(),
+        label_lengths.cpu(),
+        blank=0,
+        reduction="mean",
+        zero_infinity=False,
+    )
+
+
+def consistency_loss(clean: Tensor, noisy: Tensor, lengths: Tensor) -> Tensor:
+    target = clean.detach().softmax(-1)
+    kl = torch.nn.functional.kl_div(noisy.log_softmax(-1), target, reduction="none").sum(-1)
+    mask = time_mask(lengths, clean.shape[1])
+    return kl[mask].mean()
+
+
+def save_checkpoint(path: Path, payload: dict) -> None:
+    temporary = path.with_suffix(".tmp")
+    torch.save(payload, temporary)
+    temporary.replace(path)
+
+
+def load_checkpoint(path: Path | str, device: str = "cpu") -> tuple:
+    payload = torch.load(path, map_location="cpu", weights_only=True)
+    if payload["format_version"] != 1:
+        raise ValueError("unsupported decoder checkpoint version")
+    vocabulary = SessionVocabulary.from_json(payload["vocabulary"])
+    scaler = SessionStandardizer.from_json(payload["standardizer"])
+    model = PhonemeDecoder(ModelConfig(**payload["model_config"]), len(vocabulary.sessions))
+    model.load_state_dict(payload["weights"])
+    model.to(device).eval()
+    return model, vocabulary, scaler, payload
+
+
+def train(
+    dataset: CompactDataset,
+    train_ids: list[str],
+    val_ids: list[str],
+    out: Path,
+    model_config: ModelConfig,
+    config: TrainConfig,
+    provenance: dict,
+) -> dict:
+    if not train_ids or not val_ids or set(train_ids) & set(val_ids):
+        raise ValueError("training and validation must be nonempty and disjoint")
+    if len(set(train_ids)) != len(train_ids) or len(set(val_ids)) != len(val_ids):
+        raise ValueError("duplicate training or validation IDs")
+    seed_everything(config)
+    out.mkdir(parents=True, exist_ok=False)
+    vocabulary = SessionVocabulary.from_sessions(dataset.sessions(train_ids), unseen="dedicated")
+    scaler = SessionStandardizer().fit(dataset.iter_trials(train_ids))
+    model = PhonemeDecoder(model_config, len(vocabulary.sessions)).to(config.device)
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
+    )
+    best, best_loss, stale = float("inf"), float("inf"), 0
+    history = []
+    started = time.monotonic()
+    for epoch in range(1, config.epochs + 1):
+        model.train()
+        total, n = 0.0, 0
+        for batch in dataset.iter_batches(
+            train_ids, config.batch_size, vocabulary, scaler, shuffle=True, seed=config.seed + epoch
+        ):
+            features = torch.as_tensor(batch.features, device=config.device)
+            lengths = torch.as_tensor(batch.feature_lengths, device=config.device)
+            sessions = torch.as_tensor(batch.session_index, device=config.device)
+            labels = torch.as_tensor(batch.labels, device=config.device)
+            label_lengths = torch.as_tensor(batch.label_lengths, device=config.device)
+            optimizer.zero_grad(set_to_none=True)
+            logits = model(features, lengths, sessions)
+            loss = ctc_loss(logits, labels, lengths, label_lengths)
+            if config.consistency_weight:
+                noisy = model(
+                    features + torch.randn_like(features) * config.noise_std, lengths, sessions
+                )
+                loss = loss + config.consistency_weight * consistency_loss(logits, noisy, lengths)
+            if not torch.isfinite(loss):
+                raise FloatingPointError("non-finite training loss; no checkpoint selected")
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0, error_if_nonfinite=True)
+            optimizer.step()
+            total += loss.item() * len(features)
+            n += len(features)
+        metrics, _ = evaluate(
+            model, dataset, val_ids, vocabulary, scaler, config.batch_size, config.device
+        )
+        row = {
+            "epoch": epoch,
+            "train_loss": total / n,
+            "val_per": metrics["per"],
+            "elapsed_s": time.monotonic() - started,
+        }
+        history.append(row)
+        print(json.dumps(row), flush=True)
+        # PER ties are broken using training loss, never held-out test information.
+        if (metrics["per"], total / n) < (best, best_loss):
+            best, best_loss, stale = metrics["per"], total / n, 0
+            payload = {
+                "format_version": 1,
+                "model_config": asdict(model_config),
+                "train_config": asdict(config),
+                "epoch": epoch,
+                "val_metrics": metrics,
+                "vocabulary": vocabulary.to_json(),
+                "standardizer": scaler.to_json(),
+                "weights": {k: v.detach().cpu() for k, v in model.state_dict().items()},
+                "train_ids": train_ids,
+                "val_ids": val_ids,
+                "provenance": provenance,
+            }
+            save_checkpoint(out / "best.pt", payload)
+        else:
+            stale += 1
+        (out / "history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        if stale >= config.patience:
+            break
+    _, _, _, selected = load_checkpoint(out / "best.pt")
+    summary = {
+        "model_config": asdict(model_config),
+        "train_config": asdict(config),
+        "best_epoch": selected["epoch"],
+        "val_per": best,
+        "epochs_run": len(history),
+        "parameters": sum(p.numel() for p in model.parameters()),
+        "train_ids_sha256": ids_digest(train_ids),
+        "val_ids_sha256": ids_digest(val_ids),
+        "provenance": provenance,
+        "environment": {
+            "torch": str(torch.__version__),
+            "numpy": np.__version__,
+            "device": config.device,
+            "deterministic_algorithms": True,
+        },
+    }
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
