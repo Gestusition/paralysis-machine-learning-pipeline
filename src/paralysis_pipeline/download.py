@@ -17,7 +17,10 @@ How it behaves:
   digest or an excess size is deleted and never used.
 * Archives are verified again before extraction. They are unpacked into a temporary
   directory, checked for path traversal and the expected file count, then moved into
-  place with a ``.complete`` marker. Reruns skip assets whose marker matches the manifest.
+  place. A ``.complete`` marker records every extracted file's path, size and SHA-256.
+* Every run re-verifies installed files against that record. Missing or modified files
+  are repaired from the verified archive, which is downloaded again if needed. A broken
+  installation is never reported as ready.
 
 The repository is private, so a GitHub token is needed. It is read from ``GH_TOKEN`` or
 ``GITHUB_TOKEN``, or from ``gh auth token``.
@@ -275,15 +278,61 @@ def download_asset(asset: Asset, directory: Path, source: AssetSource) -> Path:
     return final
 
 
-def _marker_ok(target: Path, asset: Asset) -> bool:
+def _hash_tree(directory: Path) -> dict[str, dict[str, object]]:
+    """Size and SHA-256 of every file below ``directory`` (streamed, bounded memory)."""
+    return {
+        path.relative_to(directory).as_posix(): {
+            "size": path.stat().st_size,
+            "sha256": sha256_file(path),
+        }
+        for path in sorted(directory.rglob("*"))
+        if path.is_file() and path.name != MARKER and not path.name.startswith("._")
+    }
+
+
+def verify_installation(target: Path, asset: Asset) -> str | None:
+    """Return ``None`` if ``target`` holds exactly the verified files, else the problem.
+
+    The ``.complete`` marker records every extracted file's path, size and SHA-256 at
+    verified-extraction time. Every installed file is re-hashed against it, so missing,
+    truncated or modified files are detected. macOS ``._*`` sidecar files are ignored.
+    """
     marker = target / MARKER
-    return marker.is_file() and marker.read_text(encoding="utf-8").strip() == asset.sha256
+    if not marker.is_file():
+        return "not installed" if not target.exists() else "no completion marker"
+    try:
+        record = json.loads(marker.read_text(encoding="utf-8"))
+        files = dict(record["files"])
+        archive_sha = record["archive_sha256"]
+    except ValueError, KeyError, TypeError:
+        return "unreadable completion marker"
+    if archive_sha != asset.sha256:
+        return "installed from a different archive version"
+    if len(files) != asset.n_files:
+        return f"marker lists {len(files)} files, expected {asset.n_files}"
+    for relative, expected in sorted(files.items()):
+        parts = PurePosixPath(relative).parts
+        if PurePosixPath(relative).is_absolute() or ".." in parts:
+            return f"unsafe path in completion marker: {relative!r}"
+        path = target / relative
+        if not path.is_file():
+            return f"missing file {relative}"
+        if path.stat().st_size != expected.get("size"):
+            return f"size changed: {relative}"
+        if sha256_file(path) != expected.get("sha256"):
+            return f"content changed: {relative}"
+    return None
 
 
 def extract_asset(archive: Path, asset: Asset, root: Path) -> Path:
-    """Verify ``archive`` and unpack it to ``root / asset.extracts_to``."""
+    """Verify ``archive`` and unpack it to ``root / asset.extracts_to``.
+
+    An installation that passes :func:`verify_installation` is left untouched. Otherwise
+    the target is rebuilt from the verified archive, and the marker records every
+    extracted file's path, size and SHA-256.
+    """
     target = root / asset.extracts_to
-    if _marker_ok(target, asset):
+    if verify_installation(target, asset) is None:
         return target
     if archive.stat().st_size != asset.size or sha256_file(archive) != asset.sha256:
         raise DownloadError(f"{archive.name}: checksum mismatch, refusing to extract")
@@ -301,7 +350,7 @@ def extract_asset(archive: Path, asset: Asset, root: Path) -> Path:
                 ):
                     raise DownloadError(f"{archive.name}: unsafe member {member.filename!r}")
             bundle.extractall(staging)
-        files = [p for p in (staging / asset.extracts_to).rglob("*") if p.is_file()]
+        files = _hash_tree(staging / asset.extracts_to)
         if len(files) != asset.n_files:
             raise DownloadError(
                 f"{archive.name}: expected {asset.n_files} files, found {len(files)}"
@@ -311,7 +360,8 @@ def extract_asset(archive: Path, asset: Asset, root: Path) -> Path:
         os.replace(staging / asset.extracts_to, target)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    (target / MARKER).write_text(asset.sha256 + "\n", encoding="utf-8")
+    record = {"archive": asset.name, "archive_sha256": asset.sha256, "files": files}
+    (target / MARKER).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     return target
 
 
@@ -323,19 +373,33 @@ def setup(
     keep_archives: bool = True,
     log: Callable[[str], None] = print,
 ) -> list[Path]:
-    """Download, verify and unpack the selected asset groups below ``root``."""
+    """Download, verify and unpack the selected asset groups below ``root``.
+
+    Existing installations are re-verified file by file. A damaged one is rebuilt from
+    the verified archive (downloaded again if needed). If the result still fails
+    verification, :class:`DownloadError` is raised; a broken install is never reported
+    as ready.
+    """
     targets = []
     for asset in manifest.select(groups):
         target = root / asset.extracts_to
-        if _marker_ok(target, asset):
-            log(f"{asset.name}: already set up in {target}")
-        else:
+        problem = verify_installation(target, asset)
+        if problem is None:
+            log(f"{asset.name}: already set up in {target} ({asset.n_files} files verified)")
+            targets.append(target)
+            continue
+        if problem == "not installed":
             log(f"{asset.name}: downloading {asset.size / 2**20:.0f} MiB")
-            archive = download_asset(asset, root, source)
-            extract_asset(archive, asset, root)
-            log(f"{asset.name}: verified and extracted to {target}")
-            if not keep_archives:
-                archive.unlink()
+        else:
+            log(f"{asset.name}: installation damaged ({problem}); repairing")
+        archive = download_asset(asset, root, source)
+        extract_asset(archive, asset, root)
+        remaining = verify_installation(target, asset)
+        if remaining is not None:
+            raise DownloadError(f"{asset.name}: setup failed verification ({remaining})")
+        log(f"{asset.name}: verified and extracted to {target}")
+        if not keep_archives:
+            archive.unlink()
         targets.append(target)
     return targets
 

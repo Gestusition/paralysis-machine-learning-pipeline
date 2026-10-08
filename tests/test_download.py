@@ -228,8 +228,14 @@ def test_extract_replaces_unmarked_target(manifest, tmp_path: Path) -> None:
     archive.write_bytes(FULL)
     download.extract_asset(archive, asset, root)
     assert not (root / "full" / "leftover.h5").exists()
-    assert (root / "full" / ".complete").read_text().strip() == asset.sha256
-    archive.unlink()  # a completed extraction is recognised by its marker alone
+    record = json.loads((root / "full" / ".complete").read_text())
+    assert record["archive_sha256"] == asset.sha256
+    assert sorted(record["files"]) == ["t15.2023.08.13.h5", "t15.2024.03.08.h5"]
+    assert record["files"]["t15.2024.03.08.h5"] == {
+        "size": 2000,
+        "sha256": hashlib.sha256(b"b" * 2000).hexdigest(),
+    }
+    archive.unlink()  # an intact, verified installation needs no archive
     assert download.extract_asset(archive, asset, root) == root / "full"
 
 
@@ -332,3 +338,111 @@ def test_default_opener_does_not_follow_redirects() -> None:
     handlers = [type(h).__name__ for h in source._opener.handlers]
     assert "_NoRedirect" in handlers
     assert download._NoRedirect().redirect_request() is None
+
+
+def _installed(manifest, tmp_path: Path) -> tuple[Path, FakeSource, list[str]]:
+    root = tmp_path / "b2t25"
+    source = FakeSource({"full.zip": FULL, "extra.zip": EXTRA})
+    logs: list[str] = []
+    download.setup(root, manifest, source, log=logs.append)
+    return root, source, logs
+
+
+def test_intact_installation_rerun_is_verified_and_untouched(manifest, tmp_path) -> None:
+    root, source, logs = _installed(manifest, tmp_path)
+    before = (root / "full" / "t15.2023.08.13.h5").stat().st_mtime_ns
+    (root / "full" / "._t15.2023.08.13.h5").write_bytes(b"macos sidecar")  # ignored
+    download.setup(root, manifest, source, log=logs.append)
+    assert logs[-1].endswith("(2 files verified)")
+    assert source.calls == [("full.zip", 0)]
+    assert (root / "full" / "t15.2023.08.13.h5").stat().st_mtime_ns == before
+
+
+@pytest.mark.parametrize(
+    ("damage", "problem"),
+    [
+        (lambda full: (full / "t15.2024.03.08.h5").unlink(), "missing file t15.2024.03.08.h5"),
+        (
+            lambda full: (full / "t15.2023.08.13.h5").write_bytes(b"z" * 3000),
+            "content changed: t15.2023.08.13.h5",
+        ),
+        (
+            lambda full: (full / "t15.2023.08.13.h5").write_bytes(b"short"),
+            "size changed: t15.2023.08.13.h5",
+        ),
+        (lambda full: (full / ".complete").write_text("70d90c\n"), "unreadable completion marker"),
+        (lambda full: (full / ".complete").unlink(), "no completion marker"),
+    ],
+)
+def test_damaged_installation_with_marker_is_repaired(manifest, tmp_path, damage, problem):
+    root, source, logs = _installed(manifest, tmp_path)
+    damage(root / "full")
+    assert download.verify_installation(root / "full", manifest.assets[0]) == problem
+    download.setup(root, manifest, source, log=logs.append)
+    assert f"installation damaged ({problem}); repairing" in logs[-2]
+    assert download.verify_installation(root / "full", manifest.assets[0]) is None
+    assert (root / "full" / "t15.2023.08.13.h5").read_bytes() == b"a" * 3000
+    assert (root / "full" / "t15.2024.03.08.h5").read_bytes() == b"b" * 2000
+    assert source.calls == [("full.zip", 0)]  # repaired from the verified local archive
+
+
+def test_repair_downloads_again_when_archive_is_gone(manifest, tmp_path) -> None:
+    root, source, logs = _installed(manifest, tmp_path)
+    (root / "full.zip").unlink()
+    (root / "full" / "t15.2024.03.08.h5").unlink()
+    download.setup(root, manifest, source, log=logs.append)
+    assert source.calls == [("full.zip", 0), ("full.zip", 0)]
+    assert download.verify_installation(root / "full", manifest.assets[0]) is None
+
+
+def test_failed_repair_never_reports_success(manifest, tmp_path, monkeypatch, capsys) -> None:
+    root, source, logs = _installed(manifest, tmp_path)
+    (root / "full" / "t15.2024.03.08.h5").unlink()
+    monkeypatch.setattr(download, "extract_asset", lambda *args: None)  # repair does nothing
+    repair_logs: list[str] = []
+    with pytest.raises(download.DownloadError, match="failed verification"):
+        download.setup(root, manifest, source, log=repair_logs.append)
+    assert repair_logs == [
+        "full.zip: installation damaged (missing file t15.2024.03.08.h5); repairing"
+    ]
+
+    manifest_path = tmp_path / "cli.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": "data-test",
+                "release": {"repository": "owner/repo", "tag": "data-test"},
+                "assets": [_entry("full.zip", FULL, "full", "full", 2)],
+            }
+        )
+    )
+    code = download.main(["--root", str(root), "--manifest", str(manifest_path)], source=source)
+    assert code == 1
+    assert "failed verification (missing file t15.2024.03.08.h5)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("record", "problem"),
+    [
+        ({"archive_sha256": "0" * 64, "files": {}}, "different archive version"),
+        ({"files": {}}, "unreadable completion"),
+        (None, "marker lists 1 files"),
+        ("unsafe", "unsafe path"),
+    ],
+)
+def test_verify_installation_rejects_untrustworthy_markers(manifest, tmp_path, record, problem):
+    root, _, _ = _installed(manifest, tmp_path)
+    marker = root / "full" / ".complete"
+    current = json.loads(marker.read_text())
+    if record is None:
+        current["files"].pop("t15.2023.08.13.h5")
+    elif record == "unsafe":
+        meta = current["files"].pop("t15.2023.08.13.h5")
+        current["files"]["../t15.2023.08.13.h5"] = meta
+    else:
+        current = record
+    marker.write_text(json.dumps(current))
+    assert problem in download.verify_installation(root / "full", manifest.assets[0])
+    assert download.verify_installation(tmp_path / "nowhere", manifest.assets[0]) == (
+        "not installed"
+    )
