@@ -30,6 +30,7 @@ filterwarnings = ["error"]
 markers = [
     "integration: tests that exercise multiple pipeline components",
     "slow: expensive training or evaluation tests",
+    "network: talks to the real GitHub release (run with B2T25_LIVE=1)",
 ]
 
 [tool.coverage.run]

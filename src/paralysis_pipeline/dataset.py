@@ -14,14 +14,20 @@ file-handle cache, not with the dataset::
 
 For multiple loader workers, pass the dataset to each worker. Pickling drops open
 handles, so every worker opens its own files with its own bounded cache.
+
+``python -m paralysis_pipeline.dataset`` runs this whole workflow on the downloaded data
+and prints the process's total peak resident memory after each stage.
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import random
+import sys
+import time
 from collections import OrderedDict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -209,3 +215,111 @@ class CompactDataset:
         state = self.__dict__.copy()
         state["_handles"] = OrderedDict()  # each worker opens its own handles
         return state
+
+
+def peak_rss_bytes() -> int:
+    """Peak resident memory of this process so far (whole process, not just features)."""
+    if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
+        import ctypes
+        from ctypes import wintypes
+
+        class _Counters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        counters = _Counters()
+        counters.cb = ctypes.sizeof(counters)
+        process = ctypes.windll.kernel32.GetCurrentProcess()
+        ctypes.windll.psapi.GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb)
+        return int(counters.PeakWorkingSetSize)
+    import resource
+
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return int(peak if sys.platform == "darwin" else peak * 1024)  # Linux reports KiB
+
+
+def run_workflow(
+    root: Path,
+    batch_size: int = 32,
+    max_open_files: int = 4,
+    epochs: int = 1,
+    protocol: str = "standard",
+    log: Callable[[str], None] = print,
+) -> dict[str, float]:
+    """Index -> split selection -> streaming train-only fit -> batched epochs, with RSS."""
+    emit = log
+    mib = 2**20
+    report: dict[str, float] = {"baseline_rss_mib": peak_rss_bytes() / mib}
+    start = time.perf_counter()
+    with CompactDataset(root / "full", root / "splits" / "splits.csv", None, max_open_files) as ds:
+        all_ids = ds.ids()
+        feature_gib = sum(ds.info(t).n_bins for t in all_ids) * data.N_FEATURES * 4 / 2**30
+        report["index_rss_mib"] = peak_rss_bytes() / mib
+        train = ds.ids("train", protocol)
+        val, test = ds.ids("val", protocol), ds.ids("test", protocol)
+        vocab = SessionVocabulary.from_sessions(ds.sessions(train))
+        scaler = SessionStandardizer().fit(ds.iter_trials(train))
+        report["fit_rss_mib"] = peak_rss_bytes() / mib
+        batches = 0
+        largest = 0
+        for epoch in range(epochs):
+            for batch in ds.iter_batches(
+                train, batch_size, vocab, scaler, shuffle=True, seed=epoch
+            ):
+                batches += 1
+                largest = max(largest, batch.features.nbytes)
+        report["epoch_rss_mib"] = peak_rss_bytes() / mib
+    report.update(
+        trials=len(all_ids),
+        train=len(train),
+        val=len(val),
+        test=len(test),
+        sessions=len(vocab.sessions),
+        all_features_float32_gib=feature_gib,
+        batches=batches,
+        largest_batch_mib=largest / mib,
+        seconds=time.perf_counter() - start,
+    )
+    emit(
+        f"{report['trials']:.0f} trials indexed (all features as float32: "
+        f"{feature_gib:.2f} GiB); {protocol} split: train {len(train)}, val {len(val)}, "
+        f"test {len(test)}; {len(vocab.sessions)} train sessions"
+    )
+    emit(
+        f"settings: batch_size={batch_size}, workers=0, max_open_files={max_open_files}, "
+        f"epochs={epochs}; {batches} batches, largest {largest / mib:.1f} MiB"
+    )
+    emit(
+        "peak RSS (whole process): "
+        f"baseline {report['baseline_rss_mib']:.0f} MiB, after index "
+        f"{report['index_rss_mib']:.0f} MiB, after train-only fit {report['fit_rss_mib']:.0f}"
+        f" MiB, after epochs {report['epoch_rss_mib']:.0f} MiB "
+        f"({report['seconds']:.0f} s)"
+    )
+    return report
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run and measure the lazy training handoff")
+    parser.add_argument("--root", type=Path, default=Path("datasets/b2t25"))
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--max-open-files", type=int, default=4)
+    parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--protocol", choices=PROTOCOLS, default="standard")
+    args = parser.parse_args(argv)
+    run_workflow(args.root, args.batch_size, args.max_open_files, args.epochs, args.protocol)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

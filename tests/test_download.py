@@ -30,6 +30,7 @@ EXTRA = _zip({"native_20ms/t15.2023.08.13.h5": b"c" * 500})
 
 def _entry(name: str, payload: bytes, group: str, target: str, n_files: int) -> dict:
     return {
+        "url": f"https://github.com/owner/repo/releases/download/data-test/{name}",
         "name": name,
         "group": group,
         "size": len(payload),
@@ -114,6 +115,7 @@ def test_repository_manifest_pins_all_release_assets() -> None:
         (lambda e: e.update(extracts_to="../escape"), "invalid extraction"),
         (lambda e: e.update(extracts_to=".."), "invalid extraction"),
         (lambda e: e.pop("sha256"), "invalid manifest"),
+        (lambda e: e.update(url="https://example.com/full.zip"), "url must be"),
     ],
 )
 def test_load_manifest_rejects_invalid_entries(tmp_path: Path, change, message) -> None:
@@ -288,7 +290,7 @@ class FakeOpener:
 
 
 def test_github_release_source_follows_redirect_without_credentials() -> None:
-    asset = download.Asset("full.zip", "full", 7, "0" * 64, "full", 1)
+    asset = download.Asset("full.zip", "full", 7, "0" * 64, "full", 1, "https://x/full.zip")
     opener = FakeOpener({"assets": [{"name": "full.zip", "id": 42}]})
     source = download.GitHubReleaseSource("owner/repo", "data-v1", "secret", opener=opener)
     response = source.open(asset, 3)
@@ -304,7 +306,7 @@ def test_github_release_source_follows_redirect_without_credentials() -> None:
 
 
 def test_github_release_source_errors() -> None:
-    asset = download.Asset("full.zip", "full", 7, "0" * 64, "full", 1)
+    asset = download.Asset("full.zip", "full", 7, "0" * 64, "full", 1, "https://x/full.zip")
     missing = download.GitHubReleaseSource("o/r", "data-v1", "t", opener=FakeOpener({"assets": []}))
     with pytest.raises(download.DownloadError, match="has no asset"):
         missing.open(asset, 0)

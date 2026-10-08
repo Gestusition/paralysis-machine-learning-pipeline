@@ -60,6 +60,8 @@ class Asset:
     sha256: str
     extracts_to: str
     n_files: int
+    url: str
+    """Release download URL (private repository: fetched through the authenticated API)."""
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,7 @@ def load_manifest(path: Path | str) -> Manifest:
                 sha256=str(item["sha256"]).lower(),
                 extracts_to=str(item["extracts_to"]),
                 n_files=int(item["n_files"]),
+                url=str(item["url"]),
             )
             for item in payload["assets"]
         )
@@ -108,6 +111,9 @@ def load_manifest(path: Path | str) -> Manifest:
     if not assets or len(set(names)) != len(names):
         raise DownloadError(f"invalid manifest {path}: assets missing or duplicated")
     for asset in assets:
+        expected_url = f"https://github.com/{manifest.repository}/releases/download/{manifest.tag}/{asset.name}"
+        if asset.url != expected_url:
+            raise DownloadError(f"{asset.name}: url must be {expected_url}")
         if not _SHA256.match(asset.sha256) or asset.size <= 0 or asset.n_files <= 0:
             raise DownloadError(f"invalid manifest entry for {asset.name}")
         if PurePosixPath(asset.extracts_to).name != asset.extracts_to or asset.extracts_to in {
@@ -182,7 +188,7 @@ class GitHubReleaseSource:
         self._token = token
         self._opener = opener or urllib.request.build_opener(_NoRedirect)
         self._api = api
-        self._asset_ids: dict[str, int] | None = None
+        self._assets: dict[str, dict[str, object]] | None = None
 
     def _request(self, url: str, headers: dict[str, str]) -> BinaryIO:
         try:
@@ -198,13 +204,20 @@ class GitHubReleaseSource:
     def _auth(self, accept: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token}", "Accept": accept}
 
-    def asset_ids(self) -> dict[str, int]:
-        if self._asset_ids is None:
+    def release_assets(self) -> dict[str, dict[str, object]]:
+        """Live listing of the release: name -> id, size and GitHub's digest."""
+        if self._assets is None:
             url = f"{self._api}/repos/{self.repository}/releases/tags/{self.tag}"
             with self._request(url, self._auth("application/vnd.github+json")) as response:
                 release = json.load(response)
-            self._asset_ids = {a["name"]: int(a["id"]) for a in release.get("assets", [])}
-        return self._asset_ids
+            self._assets = {
+                a["name"]: {"id": int(a["id"]), "size": a.get("size"), "digest": a.get("digest")}
+                for a in release.get("assets", [])
+            }
+        return self._assets
+
+    def asset_ids(self) -> dict[str, int]:
+        return {name: int(info["id"]) for name, info in self.release_assets().items()}  # type: ignore[call-overload]
 
     def open(self, asset: Asset, offset: int) -> Response:
         ids = self.asset_ids()

@@ -169,3 +169,43 @@ def test_unlabelled_trials_may_be_absent_from_splits(raw_root: Path, tmp_path: P
     splits.write_text("trial_id,split_standard,split_chronological\n")
     ds = CompactDataset(tmp_path / "c", splits)
     assert ds.ids("test") == [] and len(ds.ids()) == 1
+
+
+def test_iterating_batches_does_not_accumulate_trials(dataset, monkeypatch) -> None:
+    """Only the current batch's trials stay alive while iterating."""
+    import gc
+    import weakref
+
+    alive: list[weakref.ref] = []
+    original = CompactDataset.load
+
+    def tracking(self, trial_id):
+        trial = original(self, trial_id)
+        alive.append(weakref.ref(trial.features))
+        return trial
+
+    monkeypatch.setattr(CompactDataset, "load", tracking)
+    ids = dataset.ids()
+    vocab = SessionVocabulary.from_sessions(dataset.sessions(ids))
+    labelled = [t for t in ids if dataset.info(t).labelled]
+    peak = 0
+    for _batch in dataset.iter_batches(labelled, 4, vocab):
+        gc.collect()
+        peak = max(peak, sum(ref() is not None for ref in alive))
+    assert len(alive) == len(labelled) > 8
+    assert peak <= 4  # never more than one batch of loaded feature arrays
+
+
+def test_workflow_cli_reports_whole_process_memory(built: Path, capsys) -> None:
+    from paralysis_pipeline import dataset as dataset_module
+
+    assert dataset_module.peak_rss_bytes() > 0
+    code = dataset_module.main(["--root", str(built), "--batch-size", "4", "--epochs", "2"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "48 trials indexed" in out
+    assert "batch_size=4, workers=0, max_open_files=4, epochs=2" in out
+    assert "peak RSS (whole process): baseline" in out
+    report = dataset_module.run_workflow(built, 8, 1, 1, "chronological", log=[].append)
+    assert report["train"] > 0 and report["test"] > 0
+    assert report["epoch_rss_mib"] >= report["baseline_rss_mib"] > 0
