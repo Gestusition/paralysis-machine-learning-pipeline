@@ -92,8 +92,14 @@ The CPU integration test verifies exact weights against uninterrupted training. 
 configurations or inputs are rejected. Resume cannot recover optimizer state from older
 `best.pt`-only checkpoints.
 
-Default uv installation uses the official CPU index (PyPI on macOS). GPU experiments
-can use a separate environment, keeping the locked CPU development environment intact:
+Default uv installation uses the official CPU index (PyPI on macOS).
+The development group includes PyTorch for model tests. Standalone package users who
+need the model modules should install the `training` extra; core dataset/package users
+do not need a deep-learning runtime. For example, use `uv sync --locked --no-dev --extra training`
+for a training-only project environment.
+
+GPU experiments can use a separate environment, keeping the locked CPU development
+environment intact:
 
 ```sh
 uv venv artifacts/.venv-gpu --python 3.14
