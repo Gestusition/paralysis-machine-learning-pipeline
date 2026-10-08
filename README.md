@@ -11,14 +11,14 @@ development workflow. Model training and data processing are not implemented yet
 | **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py` |
 | **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` |
 
-### Kıraç — Models and pipeline
+### Kıraç  Models and pipeline
 
 - Implement baseline models and training workflows using Davut's data splits.
 - Tune model parameters and evaluate performance.
 - Connect data preparation, training, evaluation, and reporting.
 - Write pipeline integration tests.
 
-### Davut — Dataset and preprocessing
+### Davut  Dataset and preprocessing
 
 - Find a suitable dataset and document its source, license, and limitations.
 - Implement data loading and schema/label validation.
@@ -27,7 +27,7 @@ development workflow. Model training and data processing are not implemented yet
 - Ensure preprocessing learns only from training data.
 - Write tests for data loading, preprocessing, and data splitting.
 
-### Arda — Article and reporting
+### Arda  Article and reporting
 
 - Write the article using the team's methodology and verified experiment results.
 - Implement a small module that reads evaluation outputs.
