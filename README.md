@@ -8,7 +8,8 @@ are implemented as **Tomris-Preview**; article writing and reporting remain Arda
 **Current scope:** recordings acquired on or after **2025-01-01**. Six eligible T15
 sessions span 2025-01-10–2025-04-13. Original files stay unchanged; a separate split gives
 407 train, 250 validation and 122 test trials. Models start from scratch. See the
-[model guide](docs/model-method.md) and [related 2026 release](datasets/related-2026/README.md).
+[model guide](docs/model-method.md), [measured results](docs/tomris-2025-results.md), and
+[related 2026 release](datasets/related-2026/README.md).
 Publication year does not substitute for recording date; no 2026-recorded neural data is claimed.
 
 ```sh

@@ -1,5 +1,7 @@
 # Tomris-Preview: current 2025+ experiment
 
+[Verified three-seed results and limitations](tomris-2025-results.md).
+
 Tomris-Preview is the proposed array/session-gated causal CTC decoder, previously
 called ASG-CTC. Renaming does not establish scientific novelty. Priority/superiority
 remain hypotheses; the legacy `asg` identifier still reads preserved checkpoints.

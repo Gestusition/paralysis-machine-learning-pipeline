@@ -83,5 +83,8 @@ ASG-CTC configurations on validation only. Fixed-setting no-gates and single-sca
 ablations examine the proposed components. This plan was fixed before compaction test
 decoding; its automatic validation-only selection does not consume pilot results.
 
-Full-data training and final evaluation are in progress. No partial validation score
-is presented as a final test result here.
+The historical full-data comparison completed on 1,264 test trials: GRU PER 26.6835%,
+ASG-CTC PER 27.0918% (one seed). Its 2023-2025 inputs violate the subsequently clarified
+course scope; these are archival results, not approved Tomris-Preview evidence. Local
+ledger: `artifacts/standard-final-20261008/comparison.json`. Current 2025-only results
+are in [the approved result report](tomris-2025-results.md).

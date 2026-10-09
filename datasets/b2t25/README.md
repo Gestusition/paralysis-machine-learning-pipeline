@@ -1,5 +1,11 @@
 # Brain-to-Text '25 (T15) team dataset
 
+**Current approved model experiments use recording dates 2025-01-01 or later.**
+Storage retains the original 45-session dataset, while the model pipeline accesses
+only six 2025 sessions. A separate block-stratified scope preserves these files and
+the original splits. See [Tomris-Preview methodology](../../docs/model-method.md) and
+[measured 2025-only results](../../docs/tomris-2025-results.md).
+
 This folder is the team's single entry point to the data. It holds everything needed to
 train, evaluate and report on speech decoding from intracortical neural signals, and it
 is small enough to live in the repository. The full compact dataset and the pretrained
@@ -13,7 +19,8 @@ are documented in the [model guide](../../docs/model-method.md) and
 
 1. A controlled compaction pilot on the three-session development subset is measured;
    accuracy preservation over all 45 sessions remains unestablished (see *Compaction effects*).
-2. A clean full-data baseline and ASG-CTC comparison is in progress (see *Evaluation contract*).
+2. The three-seed, scratch-trained GRU/Tomris-Preview comparison on the current
+   2025-only scope is measured (see the results linked above).
 
 ## Why this dataset fits the project
 
