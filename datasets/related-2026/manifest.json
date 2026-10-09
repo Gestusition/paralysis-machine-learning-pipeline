@@ -1,0 +1,21 @@
+{
+  "dataset": "typing-bci-2026",
+  "title": "Restoring rapid natural bimanual typing with a neuroprosthesis after paralysis",
+  "doi": "10.5061/dryad.cz8w9gjjk",
+  "source": "https://datadryad.org/dataset/doi:10.5061/dryad.cz8w9gjjk",
+  "publication_date": "2026-01-12",
+  "license": "CC0-1.0",
+  "dryad_version": 418648,
+  "sessions_csv": "typing-sessions.csv",
+  "recording_min_date": "2025-01-01",
+  "integration": "related session metadata; separate typing task",
+  "neural_arrays_acquired": false,
+  "used_for_tomris_training": false,
+  "asset": {
+    "file": "Data.zip",
+    "dryad_file_id": 4549406,
+    "size": 19475912340,
+    "sha256": "7c13aaefa1fa1bae8132401deccd6110fc0abc63d11e0bea4ee041bf92914fed",
+    "metadata_url": "https://datadryad.org/api/v2/files/4549406"
+  }
+}
