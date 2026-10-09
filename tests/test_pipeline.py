@@ -1,4 +1,5 @@
 import json
+import shutil
 from dataclasses import replace
 from pathlib import Path
 
@@ -139,6 +140,35 @@ def test_split_and_dataset_tampering_rejected(experiment, tmp_path):
             h5.attrs["bin_ms"] = 20
         with pytest.raises(ValueError, match="mixed"):
             pipeline.validate_experiment(ds, splits, meta, "standard")
+
+
+def test_validation_rejects_missing_metadata_trials_and_requested_sessions(experiment, tmp_path):
+    _, config = experiment
+    source = Path(config["data"])
+    splits, metadata = Path(config["splits"]), Path(config["metadata"])
+    with CompactDataset(source, splits) as ds:
+        expected_sessions = ds.sessions(ds.ids())
+
+    missing_trial_root = tmp_path / "missing-trial"
+    shutil.copytree(source, missing_trial_root)
+    file = sorted(missing_trial_root.glob("*.h5"))[0]
+    with h5py.File(file, "r+") as h5:
+        trial_id = next(key for key in h5 if "phonemes" in h5[key])
+        del h5[trial_id]
+    with CompactDataset(missing_trial_root, splits) as ds:
+        with pytest.raises(ValueError, match="labelled dataset trials differ"):
+            pipeline.validate_experiment(
+                ds, splits, metadata, "standard", expected_sessions=expected_sessions
+            )
+
+    missing_session_root = tmp_path / "missing-session"
+    shutil.copytree(source, missing_session_root)
+    (missing_session_root / f"{expected_sessions[0]}.h5").unlink()
+    with CompactDataset(missing_session_root, splits) as ds:
+        with pytest.raises(ValueError, match="input sessions differ"):
+            pipeline.validate_experiment(
+                ds, splits, metadata, "standard", expected_sessions=expected_sessions
+            )
 
 
 def test_training_rejects_bad_membership(experiment, tmp_path):

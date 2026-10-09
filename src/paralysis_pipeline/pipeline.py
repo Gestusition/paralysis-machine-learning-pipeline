@@ -67,6 +67,7 @@ def validate_experiment(
     metadata: Path,
     protocol: str,
     recording_min_date: str | None = None,
+    expected_sessions: list[str] | None = None,
 ) -> dict:
     """Check complete split metadata without reading any held-out neural features."""
     with splits.open(newline="", encoding="utf-8") as file:
@@ -85,7 +86,25 @@ def validate_experiment(
     if len(by_id) != len(refs):
         raise ValueError("duplicate IDs in trial metadata")
     indexed = dataset.ids()
-    for tid in indexed:
+    actual_sessions = set(dataset.sessions(indexed))
+    if expected_sessions is not None and actual_sessions != set(expected_sessions):
+        missing = sorted(set(expected_sessions) - actual_sessions)
+        extra = sorted(actual_sessions - set(expected_sessions))
+        raise ValueError(
+            "input sessions differ from requested scope: "
+            f"{len(missing)} missing, {len(extra)} extra"
+        )
+    expected_scope = set(expected_sessions) if expected_sessions is not None else actual_sessions
+    expected_ids = {r.trial_id for r in refs if r.session in expected_scope}
+    indexed_labelled = {tid for tid in indexed if dataset.info(tid).labelled}
+    missing_ids = expected_ids - indexed_labelled
+    extra_ids = indexed_labelled - expected_ids
+    if missing_ids or extra_ids:
+        raise ValueError(
+            f"labelled dataset trials differ from metadata: {len(missing_ids)} missing, "
+            f"{len(extra_ids)} extra"
+        )
+    for tid in indexed_labelled:
         info, ref = dataset.info(tid), by_id[tid]
         if (info.session, info.block, info.source_split) != (
             ref.session,
@@ -180,6 +199,7 @@ def train_plan(
                     Path(plan["metadata"]),
                     protocol,
                     plan.get("recording_min_date"),
+                    scoped_sessions,
                 )
         dataset = next(iter(datasets.values()))
         train_ids, val_ids = dataset.ids("train", protocol), dataset.ids("val", protocol)
@@ -296,7 +316,9 @@ def compare(
             view = stack.enter_context(open_dataset(data, splits, kind, requested))
             datasets.append(view)
             provenances.append(
-                validate_experiment(view, splits, metadata, protocol, policy.get("min_date"))
+                validate_experiment(
+                    view, splits, metadata, protocol, policy.get("min_date"), requested
+                )
             )
         test_ids = sorted(datasets[0].ids("test", protocol))
         if not test_ids:

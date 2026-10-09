@@ -2,14 +2,14 @@
 
 This is a separate, **metadata-only** related dataset registration. The raw neural
 arrays have not been acquired or used to train Tomris-Preview. The official release
-is dated **2026-01-12**, while the four included T18 sessions were **recorded in 2025**.
+is dated **2026-01-12**, while the six included T18 typing sessions were **recorded in 2025**.
 They satisfy the 2025+ acquisition-date rule; they are not labelled as 2026 recordings.
 
 Source: [Dryad dataset and session table](https://datadryad.org/dataset/doi:10.5061/dryad.cz8w9gjjk).
 Publisher metadata confirms CC0-1.0 and pins the Data.zip size and SHA-256 in
-`manifest.json`. `typing-sessions.csv` contains the four eligible typing sessions and
-their 931 trials, calculated from the published block table. Older T17/T18 sessions
-and the separate handwriting task are excluded from this registered subset.
+`manifest.json`. `typing-sessions.csv` contains all six 2025 T18 typing sessions and their
+1,471 trials, calculated from the published block table. Older T17/T18 sessions and the
+separate handwriting task are excluded from this registered subset.
 
 The study concerns communication after paralysis through attempted finger movements
 and typed characters. It provides related evidence for implanted BCI research, but

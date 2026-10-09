@@ -13,14 +13,16 @@ baseline are published as GitHub release assets (tag
 [`data-v1`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1)).
 
 **Status:** Davut's dataset, preprocessing and splitting tasks are implemented in merged
-PR #9 (see the main [README](../../README.md)). Kıraç's model work and experiment status
-are documented in the [model guide](../../docs/model-method.md) and
-[verified experiment evidence](../../docs/experiment-results.md):
+PR #9 (see the main [README](../../README.md)). Kıraç's model and experiment work is
+documented in the [model guide](../../docs/model-method.md) and
+[verified 2025-only results](../../docs/tomris-2025-results.md):
 
-1. A controlled compaction pilot on the three-session development subset is measured;
-   accuracy preservation over all 45 sessions remains unestablished (see *Compaction effects*).
-2. The three-seed, scratch-trained GRU/Tomris-Preview comparison on the current
-   2025-only scope is measured (see the results linked above).
+1. The three-seed, scratch-trained GRU/Tomris-Preview comparison is complete.
+2. The fixed-budget float20/int8_20/int8_80 comparison is complete on the same 2025-only
+   scope. It is a single-seed result on five test sessions, not evidence of accuracy
+   preservation across all 45 sessions.
+3. The earlier three-session development-subset compaction pilot remains available as
+   historical evidence in [the experiment archive](../../docs/experiment-results.md).
 
 ## Why this dataset fits the project
 
@@ -74,8 +76,8 @@ These are useful context for the article's discussion of patient benefit:
 - **Already normalised:** each feature is z-scored online against the preceding 20
   trials. Raw firing rates are not available.
 - **Compact format is lossy** in two separate ways: lower time resolution (80 ms) and
-  int8 quantisation. See *Compaction effects*. A development-subset pilot is measured;
-  full-dataset accuracy preservation remains unverified.
+  int8 quantisation. See *Compaction effects* for the measured 2025-scope comparison and
+  its limits; accuracy preservation across all 45 sessions remains unverified.
 - **Uneven coverage:** early sessions use small vocabularies (`50-Word`, `Freq words`).
   Later sessions mostly use Switchboard sentences. There is a gap between July 2024 and
   January 2025.
@@ -378,7 +380,7 @@ The compact format applies two separate transformations. Each was measured on al
 
 | Effect | What it changes | Measured |
 |---|---|---|
-| Temporal averaging (20 ms → 80 ms) | Time resolution. Within-80 ms dynamics are lost by design; this is not an approximation error | Not quantified as an error. Its effect on decoding is **unverified** (owner: Kıraç) |
+| Temporal averaging (20 ms → 80 ms) | Time resolution. Within-80 ms dynamics are lost by design; this is not an approximation error | Compared in the fixed-budget 2025-scope experiment; see the results below. This does not establish accuracy preservation across all 45 sessions. |
 | int8 quantisation (0.1 SD steps) | Value precision, measured against the time-averaged float values | Max absolute error 0.050 SD on every trial |
 | Clipping (outside ±12.7 SD) | Values that do not fit int8 | 0 clipped values. The source features never exceed ±10 |
 
@@ -407,12 +409,17 @@ The baseline's stride of 4 at 20 ms gives the same 80 ms output rate as a stride
 model on compact inputs. Models on 80 ms inputs should therefore keep stride 1, or
 report how many trials they drop.
 
-A [controlled pilot](../../docs/experiment-results.md) now compares original float 20 ms,
-int8 20 ms and int8 80 ms inputs on the same development-subset trials and fixed settings.
-It does not establish full-dataset accuracy preservation: only 59 test trials from two
-sessions are eligible, and the 20 ms models were still learning at the fixed epoch limit.
-The full 45-session effect remains unverified. The original cleaned compact data and
-splits are unchanged.
+An earlier [controlled pilot](../../docs/experiment-results.md) compared original float
+20 ms, int8 20 ms and int8 80 ms inputs on development-subset trials. Only 59 test trials
+from two sessions were eligible, and the 20 ms models were still learning at the fixed
+epoch limit.
+
+The approved [2025-scope comparison](../../docs/tomris-2025-results.md#compaction-approved-2025-only-scope)
+uses 122 shared test trials from five sessions. It measured test PERs of 75.2914% (float20),
+75.2630% (int8_20) and 64.2024% (int8_80), with one seed and a 30-epoch budget; the int8_80
+run selected its final allowed epoch. These results do not establish equivalence, lossless
+compaction or accuracy preservation across all 45 sessions. The original cleaned compact
+data and splits are unchanged.
 
 ## Baseline reference (external, not an independent test)
 
@@ -475,9 +482,13 @@ uv run python -m paralysis_pipeline.supplementary --source brain-to-text-25 --ou
 | File | Rows | Content |
 |---|---|---|
 | `personal_use_days.csv` | 81 | Daily hours of personal (conversation) use and number of sentences, post-implant days 25–251 |
-| `personal_use_sentences.csv` | 24,158 | One row per sentence spoken through the BCI in daily life: day, duration, words, words per minute, the participant's own correctness rating. Decoded text is withheld by the authors for privacy |
+| `personal_use_sentences.csv` | 24,158 | One row per detailed trial record: day, duration, words, words per minute and rating. 22,126 rows have a user rating; the rest are no-rating, timeout or blank-trial records. Decoded text is withheld by the authors for privacy |
 | `copy_task_online.csv` | 1,718 | Real-time decoding during the copy task: cue vs decoded sentence, word and phoneme (pre-language-model) error counts. Logits were dropped |
 | `copy_task_online_days.csv` | 16 | WER and PER per day and vocabulary size |
+
+The daily aggregate reports 24,159 trials, while the detailed table has 24,158 rows.
+The aggregate count for post-implant day 76 is 85; 84 detailed rows are present for that
+day. Both source values are preserved, and no missing detail row is fabricated.
 
 Key numbers (they reproduce the paper's figures):
 

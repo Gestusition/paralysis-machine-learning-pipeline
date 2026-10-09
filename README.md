@@ -70,7 +70,7 @@ README has the details: *Setting up the data* and *Training on the full dataset*
 | **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Implemented ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)); compaction experiment belongs to Kıraç |
 | **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
 
-### Kıraç  Models and pipeline
+### Kıraç: models and pipeline
 
 - [x] Implement a fresh GRU baseline and Tomris-Preview using Davut's block/sentence
   leakage controls and a separate 2025+ recording scope.
@@ -107,8 +107,8 @@ What you need from the dataset layer:
 The pretrained checkpoint is **not an independent test** on our split. It was selected on
 the official validation partition, which our test set comes from, and it was trained on
 all sessions including 2025. A clean comparison means training and tuning a baseline on
-our `train`/`val`, then evaluating every model once on the same `test` trial IDs. Open
-experiments in Kıraç's scope:
+our `train`/`val`, then evaluating every model once on the same `test` trial IDs. Kıraç's
+completed experiments are:
 
 - [x] Complete the three-seed GRU/Tomris comparison on the current 2025 scope.
 - [x] Complete float20/int8_20/int8_80 comparison on the same scope.
@@ -127,10 +127,12 @@ The team's data is in
 [`datasets/b2t25/`](datasets/b2t25/README.md), and the large files are in the
 [`data-v1` release](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1).
 
-Kıraç's [controlled development-subset experiment](docs/experiment-results.md) now measures
-decoding under float 20 ms, int8 20 ms and int8 80 ms inputs. Accuracy preservation over
-all 45 sessions remains unestablished. The dataset README also documents quantisation,
-clipping and CTC-feasibility measurements.
+The earlier [development-subset compaction pilot](docs/experiment-results.md) is retained
+as historical evidence. The approved [2025-scope comparison](docs/tomris-2025-results.md)
+also measures float20, int8_20 and int8_80 decoding on the same 122 test trials across five
+test sessions. It uses one seed and a fixed epoch budget; accuracy preservation across all
+45 sessions remains unestablished. The dataset README documents quantisation, clipping and
+CTC-feasibility measurements.
 
 - [x] Find a suitable dataset and document its source, license, and limitations.
   See [`datasets/b2t25/README.md`](datasets/b2t25/README.md) (Dryad, CC0, Card et al. 2024).

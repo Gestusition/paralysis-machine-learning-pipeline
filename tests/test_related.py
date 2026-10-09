@@ -11,7 +11,15 @@ def test_curated_2026_release_uses_2025_recordings():
 
     catalog = load_catalog(Path("datasets/related-2026/manifest.json"))
     assert catalog["publication_date"] == "2026-01-12"
-    assert catalog["n_trials"] == 931
+    assert catalog["n_trials"] == 1471
+    assert [session["session"] for session in catalog["sessions"]] == [
+        "t18.2025.01.14",
+        "t18.2025.01.15",
+        "t18.2025.01.21",
+        "t18.2025.01.22",
+        "t18.2025.02.04",
+        "t18.2025.02.05",
+    ]
     assert all(s["recording_date"].startswith("2025-") for s in catalog["sessions"])
     assert catalog["neural_arrays_acquired"] is False
 

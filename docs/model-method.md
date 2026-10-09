@@ -90,8 +90,8 @@ uv run --frozen python -m paralysis_pipeline.pipeline train --config experiments
 uv run --frozen python -m paralysis_pipeline.pipeline compare --runs artifacts/compaction-2025/float20 artifacts/compaction-2025/int8_20 artifacts/compaction-2025/int8_80 --data brain-to-text-25/raw --splits artifacts/tomris-scope-2025/splits.csv --out artifacts/compaction-2025-final
 ```
 
-The [2026 typing registry](../datasets/related-2026/README.md) has four verified 2025
-sessions (931 trials) from a 2026-01-12 release. **Only session metadata is included**;
+The [2026 typing registry](../datasets/related-2026/README.md) has six verified 2025
+typing sessions (1,471 trials) from a 2026-01-12 release. **Only session metadata is included**;
 raw typing arrays are not acquired/trained. Both date types, CC0 license, source archive
 size and SHA-256 are explicit. Its task/head/schema needs a separate typing benchmark.
 
