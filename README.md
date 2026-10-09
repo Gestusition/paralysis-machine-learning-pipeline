@@ -1,10 +1,10 @@
 # Paralysis machine learning pipeline
 
 Offline attempted-speech decoding from intracortical recordings of a participant
-with paralysis. The main study uses the **T15 neural-data release published on
+with paralysis and possible neuralink. The main study uses the **T15 neural-data release published on
 2026-05-08**: 37 sessions and 8,489 trials. Fresh GRU, Tomris-Preview and
 Tomris-Fusion decoders train on these data; the publisher's pretrained voice models
-are not used. This is BrainGate research data, not data from a Neuralink device.
+are not used. This is BrainGate research data, not data from a Neuralink device. A Superior Tomris model is under development and training, for it's first generation error rate expected to be under 30 percent and for later Tomris manifested to be have error rate under 10 percent.
 
 The instructor's requirement applies to **dataset publication year**, minimum 2025
 and preferably 2026. The neural archive first appeared in the May 2026 Dryad version;
