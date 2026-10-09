@@ -1,5 +1,8 @@
 # Verified experiment evidence
 
+> Historical experiments outside the current 2025+ recording-date requirement.
+> Current methodology: [Tomris-Preview guide](model-method.md).
+
 Experiments started on 2026-10-08 on Windows, Python 3.14.6, NumPy 2.5.3,
 PyTorch 2.10.0+cu128 and an NVIDIA RTX 4060 Laptop GPU (8 GB).
 All scores below use greedy CTC decoding and corpus PER, including word-boundary

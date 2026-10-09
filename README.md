@@ -3,7 +3,18 @@
 Python project foundation with automated tests, CI, package delivery, and a PR-only
 development workflow. The dataset layer (loading, validation, splits and preprocessing)
 is in place (Davut's part). Kıraç's model training, evaluation and pipeline integration
-are implemented; article writing and the reporting module remain Arda's part.
+are implemented as **Tomris-Preview**; article writing and reporting remain Arda's part.
+
+**Current scope:** recordings acquired on or after **2025-01-01**. Six eligible T15
+sessions span 2025-01-10–2025-04-13. Original files stay unchanged; a separate split gives
+407 train, 250 validation and 122 test trials. Models start from scratch. See the
+[model guide](docs/model-method.md) and [related 2026 release](datasets/related-2026/README.md).
+Publication year does not substitute for recording date; no 2026-recorded neural data is claimed.
+
+```sh
+uv run --frozen python -m paralysis_pipeline.scope --out artifacts/tomris-scope-2025
+uv run --frozen python -m paralysis_pipeline.pipeline train --config experiments/tomris-preview-2025.json --out artifacts/tomris-preview-2025
+```
 
 **Research topic:** "paralysis-machine-learning-pipeline with neuralink benefits noval model and article".
 The project asks what implanted, Neuralink-style brain–computer interfaces can do for
@@ -30,10 +41,14 @@ uv run python -m paralysis_pipeline.download --include native20ms baseline  # op
 Train with lazy, split-aware access, so memory follows the batch, not the dataset:
 
 ```python
+import json
+from pathlib import Path
 from paralysis_pipeline.dataset import CompactDataset
+from paralysis_pipeline.pipeline import recording_sessions
 from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary
 
-with CompactDataset("datasets/b2t25/full", "datasets/b2t25/splits/splits.csv") as ds:
+plan = json.loads(Path("experiments/tomris-preview-2025.json").read_text())
+with CompactDataset(plan["data"], plan["splits"], sessions=recording_sessions(plan)) as ds:
     train_ids = ds.ids("train")
     vocab = SessionVocabulary.from_sessions(ds.sessions(train_ids))
     scaler = SessionStandardizer().fit(ds.iter_trials(train_ids))
@@ -56,13 +71,14 @@ README has the details: *Setting up the data* and *Training on the full dataset*
 
 ### Kıraç  Models and pipeline
 
-- [x] Implement a freshly trained GRU baseline and the proposed ASG-CTC model using Davut's splits.
+- [x] Implement a fresh GRU baseline and Tomris-Preview using Davut's block/sentence
+  leakage controls and a separate 2025+ recording scope.
 - [x] Implement validation-only tuning and checkpoint selection, greedy CTC decoding and corpus PER.
 - [x] Connect lazy data preparation, seeded training, frozen final comparisons and trial-level reporting outputs.
 - [x] Write integration tests for leakage controls, checkpoint restore, exact interrupted-run resume,
   chronology, representation comparisons and known-signal learning.
 
-ASG-CTC combines array/type group weighting, session adaptation and causal multiscale
+Tomris-Preview combines array/type group weighting, session adaptation and causal multiscale
 temporal convolution at stride 1. It is a research candidate; scientific novelty and
 superiority require evidence. See the [architecture and evaluation guide](docs/model-method.md)
 for the prior-work comparison, reproducible commands, artifact schema and claim boundaries.
@@ -93,10 +109,10 @@ all sessions including 2025. A clean comparison means training and tuning a base
 our `train`/`val`, then evaluating every model once on the same `test` trial IDs. Open
 experiments in Kıraç's scope:
 
-- [ ] Train and tune a baseline on our splits, following the evaluation contract.
-- [x] Run a controlled comparison of float 20 ms, int8 20 ms and int8 80 ms inputs on
-  the three-session development subset. [Measured results and limitations](docs/experiment-results.md).
-  Accuracy preservation over all 45 sessions remains unestablished.
+- [x] Complete the three-seed GRU/Tomris comparison on the current 2025 scope.
+- [ ] Complete float20/int8_20/int8_80 comparison on the same scope.
+  [Earlier pilot results](docs/experiment-results.md) remain historical evidence outside
+  the new acquisition-date restriction.
 
 Agreed interface: evaluation outputs should carry `trial_id` so they can be joined to
 `metadata/trials.csv` (post-implant day, corpus) for reporting.
