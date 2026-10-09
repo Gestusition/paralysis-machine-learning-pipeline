@@ -1,143 +1,130 @@
 # Paralysis machine learning pipeline
 
-Python project foundation with automated tests, CI, package delivery, and a PR-only
-development workflow. The dataset layer (loading, validation, splits and preprocessing)
-is in place (Davut's part). Model training, evaluation and reporting are not implemented yet.
+Offline attempted-speech decoding from intracortical recordings of a participant
+with paralysis. The main study uses the **T15 neural-data release published on
+2026-05-08**: 37 sessions and 8,489 trials. Fresh GRU, Tomris-Preview and
+Tomris-Fusion decoders train on these data; the publisher's pretrained voice models
+are not used. This is BrainGate research data, not data from a Neuralink device.
 
-**Research topic:** "paralysis-machine-learning-pipeline with neuralink benefits noval model and article".
-The project asks what implanted, Neuralink-style brain–computer interfaces can do for
-people with paralysis. We study this through speech decoding from intracortical motor
-cortex recordings of a participant with paralysis.
+The instructor's requirement applies to **dataset publication year**, minimum 2025
+and preferably 2026. The neural archive first appeared in the May 2026 Dryad version;
+the associated paper is from 2025 and recordings are from 2023–2024. See the
+[dataset source and preparation guide](datasets/voice2026/README.md),
+[model/evaluation protocol](docs/model-2026-method.md), and
+[task verification record](docs/team-verification.md).
 
-## Dataset
+## Main dataset and experiment
 
-[`datasets/b2t25/`](datasets/b2t25/README.md) is the team's entry point to the data. It
-contains the Brain-to-Text '25 (BrainGate T15) metadata, train/val/test splits, a 3-session
-development subset, and documentation of the source, the CC0 license and the
-limitations. The full compact dataset (45 sessions, 9,498 labelled trials) and the
-pretrained RNN baseline are published as release assets under the `data-v1` tag. Their
-sizes and SHA-256 digests are pinned in `datasets/b2t25/manifest.json`.
+The complete 26,158,469,306-byte archive matches the pinned SHA-256. Preparation
+imports only the released neural MATLAB features and sentence cues, builds float20,
+float80, int8_20 and int8_80 views, and preserves original cue text. An independent
+audit compared every source trial with all four views.
 
-One command downloads and verifies the full dataset into `datasets/b2t25/full/` (needs
-`gh auth login` or `GH_TOKEN`; the same commands work in PowerShell):
+References are frozen CMUdict pronunciations derived from sentence cues, with
+documented spelling/encoding corrections. They are canonical intended phonemes,
+not acoustic annotations. The model has 41 CTC classes, including word boundaries.
 
-```sh
-uv run python -m paralysis_pipeline.download                                # full/
-uv run python -m paralysis_pipeline.download --include native20ms baseline  # optional
-```
+| Partition | Whole sessions | Trials |
+|---|---:|---:|
+| Training | 25 | 5,118 |
+| Validation | 6 | 1,496 |
+| Test | 6 | 1,750 |
+| Excluded sentence/pronunciation overlaps | — | 125 |
 
-Train with lazy, split-aware access, so memory follows the batch, not the dataset:
+Sessions are chronological: training precedes validation, which precedes test.
+Our normalization and session vocabulary fit only training. Unknown days use pooled
+training statistics and an identity session adapter. The publisher's preceding
+causal normalization/smoothing is disclosed in the dataset guide.
 
-```python
-from paralysis_pipeline.dataset import CompactDataset
-from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary
+The registered experiments are:
 
-with CompactDataset("datasets/b2t25/full", "datasets/b2t25/splits/splits.csv") as ds:
-    train_ids = ds.ids("train")
-    vocab = SessionVocabulary.from_sessions(ds.sessions(train_ids))
-    scaler = SessionStandardizer().fit(ds.iter_trials(train_ids))
-    for batch in ds.iter_batches(train_ids, 32, vocab, scaler, shuffle=True, seed=0):
-        ...
-```
+| Plan | Purpose |
+|---|---|
+| [tomris-fusion-2026.json](experiments/tomris-fusion-2026.json) | Three-seed, validation-tuned Tomris-Fusion versus a GRU with similar parameter count; gate/scale ablations |
+| [tomris-2026.json](experiments/tomris-2026.json) | Original causal TCN hypothesis versus width-96 GRU; gate/scale ablations |
+| [compaction-2026.json](experiments/compaction-2026.json) | Fresh GRU on float20, int8_20 and int8_80 with identical trial assignments |
 
-`uv run python -m paralysis_pipeline.dataset --batch-size 32` runs this workflow on the
-downloaded data and prints whole-process peak RAM per stage. On macOS it peaked at
-452 MiB for a full epoch, while all features as float32 would take 4.00 GiB. The dataset
-README has the details: *Setting up the data* and *Training on the full dataset*.
+All **31 registered training runs** are complete. Validation-tuned three-seed means
+on the same test set are:
+
+| Model | Mean test PER | Parameters |
+|---|---:|---:|
+| GRU, width 112 (Fusion control) | 49.6530% | 240,809 |
+| Tomris-Fusion | 50.8235% | 237,201 |
+| GRU, width 96 (TCN control) | 48.8670% | 191,785 |
+| Tomris-Preview | 51.3039% | 181,329 |
+
+Lower PER is better. These comparisons do not demonstrate accuracy superiority
+for Tomris. [Measured results and limits](docs/tomris-2026-results.md) include
+all seeds, matched ablations, representation results and paired session intervals.
+
+Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
+[reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh
+preparation directory, training, validation-only selection and final comparison.
+Large neural arrays, weights and predictions are ignored by Git; public manifests,
+metadata, split assignments and experiment plans are versioned.
 
 ## Team responsibilities
 
-| Team Member | Main Responsibility | Suggested Modules | Status |
+| Team member | Responsibility | Modules | Status |
 |---|---|---|---|
-| **Kıraç** | Model development, evaluation, and pipeline integration | `train.py`, `evaluate.py`, `pipeline.py` | Open |
-| **Davut** | Dataset discovery, data preparation, data splitting, and validation strategy | `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Implemented, in review ([#9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9)); compaction-effect experiment pending with Kıraç |
-| **Arda** | Article writing, a small results-reporting module, and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
+| **Kıraç** | Model development, evaluation and pipeline integration | `model.py`, `train.py`, `evaluate.py`, `pipeline.py` | Completed; [verification](docs/team-verification.md) |
+| **Davut** | Dataset discovery, preparation, splitting and validation | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Completed; 2026 source integrated and independently audited; [dataset guide](datasets/voice2026/README.md) |
+| **Arda** | Article writing, a small results-reporting module and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
 
-### Kıraç  Models and pipeline
+### Kıraç: models and pipeline
 
-- Implement baseline models and training workflows using Davut's data splits.
-- Tune model parameters and evaluate performance.
-- Connect data preparation, training, evaluation, and reporting.
-- Write pipeline integration tests.
+- [x] Implement fresh GRU, Tomris-Preview and Tomris-Fusion decoders for real 2026-release data.
+- [x] Register three seeds and equal learning-rate budgets; choose checkpoints and rates using validation corpus PER only.
+- [x] Implement greedy CTC, substitution/insertion/deletion counts, trial-level JSONL and paired session bootstraps.
+- [x] Integrate train-only normalization, stable session indices, lazy views and identical comparison IDs.
+- [x] Validate causal masking, padding, gradients and known-signal learning for each architecture.
+- [x] Protect completed state, frozen selection and checkpoint hashes with worker locks and durable checkpoints.
+- [x] Verify bitwise-identical CUDA interrupted-run recovery for GRU, Tomris and Fusion.
+- [x] Train controlled gate/scale ablations and register matched full controls; compare representations at one fixed budget.
+- [x] Freeze and evaluate 21 checkpoints on identical test IDs; independently verify all 36,750 saved prediction records and paired intervals.
 
-What you need from the dataset layer:
+Tomris-Fusion combines physical array/type weighting, session adaptation, causal
+multiscale convolution and a unidirectional GRU memory layer. The control has 240,809
+parameters versus Fusion's 237,201. These are known components; scientific novelty,
+superiority and clinical benefits require evidence beyond an architecture name.
 
-| Need | Where |
+### Davut: dataset and preprocessing
+
+- [x] Select an eligible 2026 neural-data release and document publisher version, first-release date, CC0 license, size, hash and limitations.
+- [x] Verify the complete source archive before conversion; never load published model weights.
+- [x] Validate MATLAB participant/session/bin metadata, feature shapes and cue alignment; preserve source text and freeze pronunciation rules.
+- [x] Prepare four representations directly from the same original 10 ms float arrays, with clipping and CTC feasibility recorded.
+- [x] Define chronological whole-session train/validation/test partitions and remove sentence/pronunciation overlap.
+- [x] Fit pipeline normalization and session vocabulary on training trials only.
+- [x] Provide bounded, split-aware loading and reject malformed schemas, inconsistent identities and changed input/split hashes.
+- [x] Cross-check all 8,489 trials and all four feature views independently against source MATLAB arrays.
+- [x] Cover acquisition, loading, preprocessing, splitting and 2026 integration with behavioral tests.
+- [x] Preserve and audit the earlier 45-session Brain-to-Text release and checksum-verified supplementary conversions.
+
+## Earlier evidence and reporting handoff
+
+The [Brain-to-Text '25 data](datasets/b2t25/README.md),
+[2025-recording pilot](docs/tomris-2025-results.md), and
+[earlier development experiment](docs/experiment-results.md) remain historical
+evidence under their original scopes. Their inputs, splits and completed artifacts
+are preserved. Published baseline numbers and patient-use supplementary tables
+describe their source studies; they do not measure this decoder's clinical benefit.
+The [2026 source review](datasets/related-2026/README.md) distinguishes the trained
+T15 source from the untrained T17 alternative.
+
+| Reporting input | Location |
 |---|---|
-| Download and verify the full dataset into the repo | `uv run python -m paralysis_pipeline.download` (pinned `manifest.json`) |
-| Trials for full training (lazy, split-aware, bounded memory) | `dataset.CompactDataset`: `ids(split)`, `iter_trials`, `iter_batches` |
-| Quick experiments on 3 sessions | `load_compact("datasets/b2t25/mini")` (eager, mini/debug only) |
-| Train / val / test assignment | `datasets/b2t25/splits/splits.csv` (`split_standard`) |
-| Long-term (months after implant) experiment | `split_chronological`: train before 2025; `calibration` and `test` from 2025 |
-| Per-session normalisation fitted on train only | `preprocessing.SessionStandardizer` |
-| Stable session → index mapping for day layers (save it with the model) | `preprocessing.SessionVocabulary` |
-| CTC batches (padding, lengths, session index) | `preprocessing.make_batch(trials, vocabulary)` |
-| CTC length headroom and maximum model time stride at 80 ms | `metadata/compaction_report.csv`; keep stride 1 or report dropped trials |
-| Output classes | 41 CTC classes: `data.PHONEMES`, `metadata/phonemes.csv` |
-| Pretrained GRU baseline (checkpoint, config, log), external reference only | release asset `t15-pretrained-rnn-baseline.zip`, `datasets/b2t25/baseline/args.yaml` |
-| Test trials at the baseline's 20 ms input rate (int8-quantised, not the original floats) | release asset `b2t25-native-20ms-val.zip` |
-| Published baseline PER per session (external reference) | `datasets/b2t25/metadata/baseline_per_session.csv` (best average 0.101) |
-| Rules for final model comparisons | dataset README, *Evaluation contract* |
+| Main source, license, feature layout and label rules | `datasets/voice2026/README.md`, `manifest.json`, `source.json`, `cue-corrections.json` |
+| Trial identity, source cue, canonical cue, session and implant day | `datasets/voice2026/metadata/trials.csv` |
+| Frozen assignments | `datasets/voice2026/splits/splits.csv` |
+| Model settings and evaluation contract | `experiments/*2026.json`, `docs/model-2026-method.md` |
+| Local experiment evidence | `artifacts/voice-2026-{primary,fusion,compaction}/` and corresponding `-final/` directories |
+| Historical patient-use and published online results | `datasets/b2t25/supplementary/`; source-study evidence only |
 
-The pretrained checkpoint is **not an independent test** on our split. It was selected on
-the official validation partition, which our test set comes from, and it was trained on
-all sessions including 2025. A clean comparison means training and tuning a baseline on
-our `train`/`val`, then evaluating every model once on the same `test` trial IDs. Open
-experiments in Kıraç's scope:
-
-- [ ] Train and tune a baseline on our splits, following the evaluation contract.
-- [ ] Run a controlled comparison of float 20 ms, int8 20 ms and int8 80 ms inputs. Until
-  this is done, the effect of compaction on decoding is unverified.
-
-Agreed interface: evaluation outputs should carry `trial_id` so they can be joined to
-`metadata/trials.csv` (post-implant day, corpus) for reporting.
-
-### Davut  Dataset and preprocessing
-
-**Status:** every assigned task below is implemented in
-[PR #9](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/9), which is
-under review. The team's data is in
-[`datasets/b2t25/`](datasets/b2t25/README.md), and the large files are in the
-[`data-v1` release](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1).
-
-Not yet established: whether 80 ms / int8 compaction preserves decoding accuracy.
-Measuring this needs model training, so the experiment is listed under Kıraç. The dataset
-README documents the measured quantisation and clipping effects and marks the decoding
-effect as unverified.
-
-- [x] Find a suitable dataset and document its source, license, and limitations.
-  See [`datasets/b2t25/README.md`](datasets/b2t25/README.md) (Dryad, CC0, Card et al. 2024).
-- [x] Implement data loading and schema/label validation: `data.py`
-  (`read_raw_file`, `load_compact`, `DataValidationError`). The raw and compact loaders
-  validate label dtype, shape, range, `seq_len` and padding, split names, file headers
-  and group identities before converting anything.
-- [x] Define and implement the training/test split and validation strategy: `split.py`.
-  Splits are block-level with sentence-overlap exclusion; standard and chronological
-  protocols are written to `splits/splits.csv` with a fixed seed. `check_no_leakage`
-  validates table completeness and partition names, and checks every pair that must be
-  independent, including val–test. It also confirms that chronological training uses no
-  future session.
-- [x] Implement preprocessing appropriate to the dataset: `preprocessing.py`, plus
-  80 ms / int8 compaction in `data.py` and the dataset build in `build.py`.
-- [x] Reproducible data acquisition and bounded-memory access:
-  - `download.py` downloads the pinned `manifest.json` assets with streaming, resume
-    and checksum verification before extraction.
-  - `dataset.py` provides lazy, split-aware trial access with a bounded file cache.
-  - Verified end to end on macOS 15.2 against the real release, including a killed
-    and resumed download.
-  - Measured whole-process peak RSS on the full dataset (4.00 GiB as float32): 58 MiB
-    during download, and 452 MiB for an epoch at batch size 32 (command:
-    `python -m paralysis_pipeline.dataset`).
-- [x] Ensure preprocessing learns only from training data: `SessionStandardizer` fits on
-  training trials only and is covered by tests. It accumulates statistics incrementally
-  (measured: ≤ 5.1 MiB extra on the full train partition). `SessionVocabulary` keeps day
-  indices stable across batches.
-- [x] Write tests for data loading, preprocessing, and data splitting
-  (`tests/test_data.py`, `test_split.py`, `test_preprocessing.py`, `test_build.py`,
-  `test_supplementary.py`, `test_dataset.py`, `test_download.py`).
-- [x] Convert Dryad `t15_personalUse.pkl` and `t15_copyTask.pkl` for the article:
-  `supplementary.py` (restricted unpickler, checksum-verified inputs). Output is in
-  `datasets/b2t25/supplementary/`.
+Evaluation JSONL carries `trial_id`, session, reference, hypothesis and edit counts,
+so Arda can join predictions to metadata. Checkpoint hashes, selection hashes and
+test membership are frozen in each comparison ledger.
 
 ### Arda  Article and reporting
 

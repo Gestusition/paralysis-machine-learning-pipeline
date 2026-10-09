@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import h5py
+import numpy as np
 
 from paralysis_pipeline import data
 from paralysis_pipeline.preprocessing import (
@@ -40,6 +41,7 @@ from paralysis_pipeline.preprocessing import (
     SessionVocabulary,
     make_batch,
 )
+from paralysis_pipeline.split import ALLOWED_SPLITS
 
 PROTOCOLS = ("standard", "chronological")
 
@@ -92,15 +94,40 @@ class CompactDataset:
                 attrs = group.attrs
                 block = data._integer_attr(attrs, "block", where, minimum=0)
                 trial = data._integer_attr(attrs, "trial", where, minimum=0)
+                raw_steps = data._integer_attr(attrs, "n_raw_steps", where, minimum=1)
+                features = group["features"]
+                expected_bins = -(-raw_steps // (bin_ms // data.RAW_BIN_MS))
+                if (
+                    not isinstance(features, h5py.Dataset)
+                    or features.shape != (expected_bins, data.N_FEATURES)
+                    or features.dtype != np.int8
+                ):
+                    raise data.DataValidationError(f"{where}: invalid compact feature schema")
+                source = data._decode_attr(attrs.get("source_split", ""))
+                if source not in data.SOURCE_SPLITS:
+                    raise data.DataValidationError(f"{where}: unknown source split {source!r}")
+                labelled = "phonemes" in group
+                if labelled != ("sentence" in attrs) or (not labelled and source != "test"):
+                    raise data.DataValidationError(f"{where}: incomplete trial labels")
+                if labelled:
+                    labels = group["phonemes"]
+                    if (
+                        not isinstance(labels, h5py.Dataset)
+                        or labels.ndim != 1
+                        or not labels.shape[0]
+                        or not np.issubdtype(labels.dtype, np.integer)
+                    ):
+                        raise data.DataValidationError(f"{where}: invalid phoneme label schema")
+                    data._validate_sentence(attrs["sentence"], where)
                 info = TrialInfo(
                     trial_id=key,
                     session=session,
                     block=block,
                     trial=trial,
-                    source_split=data._decode_attr(attrs.get("source_split", "")),
+                    source_split=source,
                     path=path,
-                    n_bins=int(group["features"].shape[0]),  # shape only, no data read
-                    labelled="phonemes" in group,
+                    n_bins=expected_bins,  # shape/attributes only, no arrays read
+                    labelled=labelled,
                 )
                 if key != f"{session}_b{block:02d}_t{trial:03d}":
                     raise data.DataValidationError(f"{where}: group name does not match trial")
@@ -110,7 +137,19 @@ class CompactDataset:
 
     def _load_splits(self, path: Path) -> None:
         with path.open(newline="", encoding="utf-8") as file:
-            rows = {row["trial_id"]: row for row in csv.DictReader(file)}
+            reader = csv.DictReader(file)
+            required = {"trial_id", *(f"split_{p}" for p in PROTOCOLS)}
+            if not required <= set(reader.fieldnames or []):
+                raise ValueError(f"{path}: missing required split columns")
+            rows = {}
+            for row in reader:
+                tid = row["trial_id"]
+                if not tid or tid in rows:
+                    raise ValueError(f"{path}: empty or duplicate trial ID {tid!r}")
+                for protocol in PROTOCOLS:
+                    if row[f"split_{protocol}"] not in ALLOWED_SPLITS[protocol]:
+                        raise ValueError(f"{path}: invalid {protocol} partition for {tid}")
+                rows[tid] = row
         missing = set(self._index) - set(rows)
         labelled_missing = [t for t in missing if self._index[t].labelled]
         if labelled_missing:
@@ -135,6 +174,8 @@ class CompactDataset:
         """Trial ids in index order, optionally filtered by split and session."""
         if protocol not in PROTOCOLS:
             raise ValueError(f"unknown protocol {protocol!r}")
+        if split is not None and split not in ALLOWED_SPLITS[protocol]:
+            raise ValueError(f"unknown {protocol} partition {split!r}")
         if split is not None and not self._splits:
             raise ValueError("pass splits_csv to select trials by split")
         wanted = set(sessions) if sessions is not None else None

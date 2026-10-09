@@ -1,0 +1,12 @@
+{
+  "word_aliases": {
+    "aking": "making",
+    "diesn't": "doesn't",
+    "excercise": "exercise",
+    "fransisco": "francisco"
+  },
+  "pronunciations": {
+    "pike's": ["P", "AY", "K", "S"],
+    "tollway": ["T", "OW", "L", "W", "EY"]
+  }
+}

@@ -395,6 +395,16 @@ def test_repair_downloads_again_when_archive_is_gone(manifest, tmp_path) -> None
     assert download.verify_installation(root / "full", manifest.assets[0]) is None
 
 
+def test_installation_rejects_unrecorded_input_files(manifest, tmp_path):
+    root, source, _ = _installed(manifest, tmp_path)
+    extra = root / "full/t15.2025.01.01.h5"
+    extra.write_bytes(b"unverified neural input")
+    assert "unexpected file" in download.verify_installation(root / "full", manifest.assets[0])
+    download.setup(root, manifest, source, log=[].append)
+    assert not extra.exists()
+    assert download.verify_installation(root / "full", manifest.assets[0]) is None
+
+
 def test_failed_repair_never_reports_success(manifest, tmp_path, monkeypatch, capsys) -> None:
     root, source, logs = _installed(manifest, tmp_path)
     (root / "full" / "t15.2024.03.08.h5").unlink()

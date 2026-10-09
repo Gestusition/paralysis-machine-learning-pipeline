@@ -92,6 +92,20 @@ def test_split_input_validation() -> None:
         split.assign_standard(duplicate)
     with pytest.raises(ValueError, match="labelled"):
         split.assign_standard([_ref(s, 1, 0, "test", "a")])
+    with pytest.raises(ValueError, match="duplicate"):
+        split.check_no_leakage(duplicate, {duplicate[0].trial_id: "train"}, "standard")
+
+
+def test_overlap_exclusion_accepts_one_shot_partition_iterables():
+    s = "t15.2025.03.14"
+    refs = [
+        _ref(s, 1, 0, "train", "same"),
+        _ref(s, 2, 0, "train", "unique"),
+        _ref(s, 3, 0, "val", "same"),
+    ]
+    assignment = {r.trial_id: p for r, p in zip(refs, ("train", "val", "test"), strict=True)}
+    split._exclude_overlaps(refs, assignment, "test", iter(["train", "val"]))
+    assert assignment[refs[-1].trial_id] == "excluded"
 
 
 def _table(refs, *names):

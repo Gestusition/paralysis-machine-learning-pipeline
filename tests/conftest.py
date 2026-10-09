@@ -96,3 +96,50 @@ def baseline_dir(tmp_path: Path) -> Path:
 @pytest.fixture
 def make_raw() -> Callable[..., Path]:
     return write_raw_file
+
+
+@pytest.fixture
+def experiment(tmp_path, make_raw, blocks_csv):
+    import json
+
+    from paralysis_pipeline import build
+
+    raw = tmp_path / "raw"
+    for offset, session in enumerate(("t15.2023.08.13", "t15.2024.03.08", "t15.2025.03.14")):
+        specs = [
+            (b, t, f"session{offset} block{b} sentence{t}", 100)
+            for b in (1, 2, 3)
+            for t in range(4)
+        ]
+        make_raw(raw / session / "data_train.hdf5", session, specs, seed=offset)
+        make_raw(
+            raw / session / "data_val.hdf5",
+            session,
+            [(9, t, f"heldout{offset} phrase{t}", 100) for t in range(4)],
+            seed=offset + 4,
+        )
+        make_raw(raw / session / "data_test.hdf5", session, [(10, 0, None, 100)])
+    root = tmp_path / "data"
+    build.build(raw, root, blocks_csv, mini_sessions=[])
+    config = {
+        "data": str(root / "full"),
+        "splits": str(root / "splits/splits.csv"),
+        "metadata": str(root / "metadata/trials.csv"),
+        "protocol": "standard",
+        "runs": [
+            {
+                "name": "asg",
+                "family": "proposed",
+                "model": {"hidden": 8, "layers": 1},
+                "training": {
+                    "epochs": 2,
+                    "threads": 1,
+                    "batch_size": 32,
+                    "consistency_weight": 0.1,
+                },
+            }
+        ],
+    }
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(config))
+    return path, config

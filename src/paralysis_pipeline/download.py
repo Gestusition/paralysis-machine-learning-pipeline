@@ -321,6 +321,14 @@ def verify_installation(target: Path, asset: Asset) -> str | None:
             return f"size changed: {relative}"
         if sha256_file(path) != expected.get("sha256"):
             return f"content changed: {relative}"
+    installed = {
+        path.relative_to(target).as_posix()
+        for path in target.rglob("*")
+        if path.is_file() and path.name != MARKER and not path.name.startswith("._")
+    }
+    extra = installed - set(files)
+    if extra:
+        return f"unexpected file: {sorted(extra)[0]}"
     return None
 
 

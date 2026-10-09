@@ -129,3 +129,44 @@ def test_export_cli_writes_csv_tables(tmp_path: Path, capsys) -> None:
     ]
     header = (out / "copy_task_online.csv").read_text().splitlines()[0]
     assert header.startswith("post_implant_day,vocab_size,speech_duration_s,n_words")
+
+
+def test_pinned_sources_are_verified_before_loading_or_output(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    source = tmp_path / "source"
+    source.mkdir()
+    for name, value in (
+        (supplementary.PERSONAL_USE_FILE, _personal_use()),
+        (supplementary.COPY_TASK_FILE, _copy_task()),
+    ):
+        (source / name).write_bytes(pickle.dumps(value))
+    entries = [
+        {
+            "name": p.name,
+            "size": p.stat().st_size,
+            "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+        }
+        for p in source.iterdir()
+    ]
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"files": entries}))
+    assert (
+        supplementary.main(
+            ["--source", str(source), "--out", str(tmp_path / "valid"), "--manifest", str(manifest)]
+        )
+        == 0
+    )
+    loaded = []
+    monkeypatch.setattr(supplementary, "safe_load_pickle", lambda p: loaded.append(p))
+    for change, message in (("size", "size"), ("sha256", "SHA-256")):
+        invalid = [dict(e) for e in entries]
+        invalid[0][change] = 0 if change == "size" else "0" * 64
+        manifest.write_text(json.dumps({"files": invalid}))
+        with pytest.raises(ValueError, match=message):
+            supplementary.export(source, tmp_path / "invalid", manifest=manifest)
+        assert not loaded and not (tmp_path / "invalid").exists()
+    manifest.write_text(json.dumps({"files": entries[:1]}))
+    with pytest.raises(ValueError, match="both source files"):
+        supplementary.verify_sources(source, manifest)

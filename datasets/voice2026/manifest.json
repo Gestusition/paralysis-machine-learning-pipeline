@@ -1,0 +1,17 @@
+{
+  "dataset": "t15-voice2026",
+  "version": "voice2026-v1",
+  "publication_date": "2026-05-08",
+  "license": "CC0-1.0",
+  "dataset_doi": "10.5061/dryad.2280gb64f",
+  "publisher_version": 441124,
+  "source_bin_ms": 10,
+  "source": "https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f",
+  "asset": {
+    "file": "t15_neural_data.zip",
+    "file_id": 4750565,
+    "size": 26158469306,
+    "sha256": "26e40f7aa693345a181ad175d9f0b3dbadadc45a82a9461711da2fdc0e1292dc",
+    "metadata_url": "https://datadryad.org/api/v2/files/4750565"
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "dataset": "t15-voice2026",
+  "publication_min_year": 2026,
+  "data": "datasets/voice2026/full",
+  "splits": "datasets/voice2026/splits/splits.csv",
+  "metadata": "datasets/voice2026/metadata/trials.csv",
+  "protocol": "standard",
+  "runs": [
+    {
+      "name": "float20",
+      "representation": "voice2026-float20",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 30,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "patience": 8,
+        "seed": 20261009,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "int8_20",
+      "representation": "voice2026-int8_20",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 30,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "patience": 8,
+        "seed": 20261009,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "int8_80",
+      "representation": "voice2026-int8_80",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 30,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "patience": 8,
+        "seed": 20261009,
+        "device": "cuda",
+        "threads": 3
+      }
+    }
+  ]
+}

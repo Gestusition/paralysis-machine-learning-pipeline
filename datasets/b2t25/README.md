@@ -1,18 +1,34 @@
 # Brain-to-Text '25 (T15) team dataset
 
+**The instructor's rule is dataset publication/release year: at least 2025, preferably 2026.**
+The neural files used here were first added to the Dryad version dated **2025-07-03**.
+The parent study and earlier supplementary files were published in 2024; their date is
+distinct from the 2025 neural release. All 45 neural sessions are eligible under this rule.
+
+**The completed pilot uses recording dates 2025-01-01 or later by experiment design.**
+Storage retains the original 45-session dataset, while the model pipeline accesses
+only six 2025 sessions. A separate block-stratified scope preserves these files and
+the original splits. This subset is not required by the publication-year rule.
+See [Tomris-Preview methodology](../../docs/model-method.md) and
+[measured 2025-only results](../../docs/tomris-2025-results.md).
+
 This folder is the team's single entry point to the data. It holds everything needed to
 train, evaluate and report on speech decoding from intracortical neural signals, and it
 is small enough to live in the repository. The full compact dataset and the pretrained
 baseline are published as GitHub release assets (tag
 [`data-v1`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/data-v1)).
 
-**Status:** Davut's dataset, preprocessing and splitting tasks are implemented and in
-review in PR #9 (see the main [README](../../README.md)). Two experiments are still open and owned by Kıraç (model
-development). Until they are run, their results are **unverified**:
+**Status:** Davut's dataset, preprocessing and splitting tasks are implemented in merged
+PR #9 (see the main [README](../../README.md)). Kıraç's model and experiment work is
+documented in the [model guide](../../docs/model-method.md) and
+[verified 2025-only results](../../docs/tomris-2025-results.md):
 
-1. Whether the 80 ms / int8 compaction preserves decoding performance compared with
-   20 ms input (see *Compaction effects*).
-2. A clean baseline trained and tuned on our splits (see *Evaluation contract*).
+1. The three-seed, scratch-trained GRU/Tomris-Preview comparison is complete.
+2. The fixed-budget float20/int8_20/int8_80 comparison is complete on the same 2025-only
+   scope. It is a single-seed result on five test sessions, not evidence of accuracy
+   preservation across all 45 sessions.
+3. The earlier three-session development-subset compaction pilot remains available as
+   historical evidence in [the experiment archive](../../docs/experiment-results.md).
 
 ## Why this dataset fits the project
 
@@ -66,8 +82,8 @@ These are useful context for the article's discussion of patient benefit:
 - **Already normalised:** each feature is z-scored online against the preceding 20
   trials. Raw firing rates are not available.
 - **Compact format is lossy** in two separate ways: lower time resolution (80 ms) and
-  int8 quantisation. See *Compaction effects*. Its effect on decoding accuracy has not
-  been measured yet.
+  int8 quantisation. See *Compaction effects* for the measured 2025-scope comparison and
+  its limits; accuracy preservation across all 45 sessions remains unverified.
 - **Uneven coverage:** early sessions use small vocabularies (`50-Word`, `Freq words`).
   Later sessions mostly use Switchboard sentences. There is a gap between July 2024 and
   January 2025.
@@ -370,7 +386,7 @@ The compact format applies two separate transformations. Each was measured on al
 
 | Effect | What it changes | Measured |
 |---|---|---|
-| Temporal averaging (20 ms → 80 ms) | Time resolution. Within-80 ms dynamics are lost by design; this is not an approximation error | Not quantified as an error. Its effect on decoding is **unverified** (owner: Kıraç) |
+| Temporal averaging (20 ms → 80 ms) | Time resolution. Within-80 ms dynamics are lost by design; this is not an approximation error | Compared in the fixed-budget 2025-scope experiment; see the results below. This does not establish accuracy preservation across all 45 sessions. |
 | int8 quantisation (0.1 SD steps) | Value precision, measured against the time-averaged float values | Max absolute error 0.050 SD on every trial |
 | Clipping (outside ±12.7 SD) | Values that do not fit int8 | 0 clipped values. The source features never exceed ±10 |
 
@@ -399,9 +415,17 @@ The baseline's stride of 4 at 20 ms gives the same 80 ms output rate as a stride
 model on compact inputs. Models on 80 ms inputs should therefore keep stride 1, or
 report how many trials they drop.
 
-A controlled comparison is still pending (owner: Kıraç). It should use the same trials,
-splits and training settings, and compare float 20 ms, int8 20 ms and int8 80 ms
-inputs. Until then, the effect of compaction on decoding accuracy is unverified.
+An earlier [controlled pilot](../../docs/experiment-results.md) compared original float
+20 ms, int8 20 ms and int8 80 ms inputs on development-subset trials. Only 59 test trials
+from two sessions were eligible, and the 20 ms models were still learning at the fixed
+epoch limit.
+
+The approved [2025-scope comparison](../../docs/tomris-2025-results.md#compaction-approved-2025-only-scope)
+uses 122 shared test trials from five sessions. It measured test PERs of 75.2914% (float20),
+75.2630% (int8_20) and 64.2024% (int8_80), with one seed and a 30-epoch budget; the int8_80
+run selected its final allowed epoch. These results do not establish equivalence, lossless
+compaction or accuracy preservation across all 45 sessions. The original cleaned compact
+data and splits are unchanged.
 
 ## Baseline reference (external, not an independent test)
 
@@ -454,19 +478,27 @@ The raw Dryad download goes in `brain-to-text-25/`, which is git-ignored.
 ## Supplementary: real-world use and online decoding
 
 `supplementary/` holds CSV conversions of two more files from the same Dryad record.
-The pickles were checked against Dryad's SHA-256 digests. They were opened with
-`supplementary.safe_load_pickle`, which refuses executable content. Regenerate them with:
+The pickles were checked against Dryad's SHA-256 digests, now pinned in
+[`supplementary-source.json`](supplementary-source.json). Download the two `.pkl`
+files from the [publisher page](https://datadryad.org/dataset/doi:10.5061/dryad.dncjsxm85)
+into `brain-to-text-25/`. The command below checks both sizes and SHA-256 values
+before loading or writing any output. `supplementary.safe_load_pickle` restricts
+reconstruction to its builtin/NumPy allowlist. Regenerate the tables with:
 
 ```sh
-uv run python -m paralysis_pipeline.supplementary --source brain-to-text-25 --out datasets/b2t25/supplementary
+uv run python -m paralysis_pipeline.supplementary --source brain-to-text-25 --out artifacts/supplementary-verified --manifest datasets/b2t25/supplementary-source.json
 ```
 
 | File | Rows | Content |
 |---|---|---|
 | `personal_use_days.csv` | 81 | Daily hours of personal (conversation) use and number of sentences, post-implant days 25–251 |
-| `personal_use_sentences.csv` | 24,158 | One row per sentence spoken through the BCI in daily life: day, duration, words, words per minute, the participant's own correctness rating. Decoded text is withheld by the authors for privacy |
+| `personal_use_sentences.csv` | 24,158 | One row per detailed trial record: day, duration, words, words per minute and rating. 22,126 rows have a user rating; the rest are no-rating, timeout or blank-trial records. Decoded text is withheld by the authors for privacy |
 | `copy_task_online.csv` | 1,718 | Real-time decoding during the copy task: cue vs decoded sentence, word and phoneme (pre-language-model) error counts. Logits were dropped |
 | `copy_task_online_days.csv` | 16 | WER and PER per day and vocabulary size |
+
+The daily aggregate reports 24,159 trials, while the detailed table has 24,158 rows.
+The aggregate count for post-implant day 76 is 85; 84 detailed rows are present for that
+day. Both source values are preserved, and no missing detail row is fabricated.
 
 Key numbers (they reproduce the paper's figures):
 

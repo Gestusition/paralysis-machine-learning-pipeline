@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
+import json
 import math
 import pickle
 import re
@@ -212,8 +214,25 @@ def _write(path: Path, rows: Sequence[dict]) -> None:
         writer.writerows(rows)
 
 
-def export(source: Path, out: Path) -> dict[str, int]:
+def verify_sources(source: Path, manifest: Path) -> None:
+    """Verify both pinned publisher inputs before unpickling or writing any tables."""
+    files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    if len(files) != 2 or {f["name"] for f in files} != {PERSONAL_USE_FILE, COPY_TASK_FILE}:
+        raise ValueError("supplementary manifest must pin both source files exactly once")
+    for entry in files:
+        path = source / entry["name"]
+        if path.stat().st_size != entry["size"]:
+            raise ValueError(f"{entry['name']}: source size differs from pinned publisher file")
+        with path.open("rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+        if digest != entry["sha256"]:
+            raise ValueError(f"{entry['name']}: source SHA-256 differs from pinned publisher file")
+
+
+def export(source: Path, out: Path, *, manifest: Path | None = None) -> dict[str, int]:
     """Convert the two Dryad pickles in ``source`` into CSV tables in ``out``."""
+    if manifest is not None:
+        verify_sources(source, manifest)
     out.mkdir(parents=True, exist_ok=True)
     days, sentences = personal_use_tables(safe_load_pickle(source / PERSONAL_USE_FILE))
     copy_rows = copy_task_rows(safe_load_pickle(source / COPY_TASK_FILE))
@@ -232,8 +251,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Convert Dryad supplementary pickles to CSV")
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, help="verify pinned source hashes before loading")
     args = parser.parse_args(argv)
-    print(export(args.source, args.out))
+    print(export(args.source, args.out, manifest=args.manifest))
     return 0
 
 
