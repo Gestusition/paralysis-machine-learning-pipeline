@@ -69,7 +69,7 @@ metadata, split assignments and experiment plans are versioned.
 | Team member | Responsibility | Modules | Status |
 |---|---|---|---|
 | **Kıraç** | Model development, evaluation and pipeline integration | `model.py`, `train.py`, `evaluate.py`, `pipeline.py` | Completed; [verification](docs/team-verification.md) |
-| **Davut** | Dataset discovery, preparation, splitting and validation | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Completed; 2026 source integrated and independently audited; [dataset guide](datasets/voice2026/README.md) |
+| **Davut** | Dataset discovery, preparation, splitting and validation | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Completed with heavily Kıraç's additions; 2026 source integrated and independently audited; [dataset guide](datasets/voice2026/README.md) |
 | **Arda** | Article writing, a small results-reporting module and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
 
 ### Kıraç: models and pipeline
