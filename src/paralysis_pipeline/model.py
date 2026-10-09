@@ -1,6 +1,6 @@
 """Stride-one phoneme decoders: a GRU control and an array-gated causal TCN.
 
-ASG-CTC is a project research hypothesis, not a claim of established scientific novelty.
+Tomris-Preview is a research hypothesis, not established scientific priority.
 Both encoders use the same trainable session affine adapter and 41-class CTC head.
 """
 
@@ -14,7 +14,7 @@ from paralysis_pipeline.data import N_CLASSES, N_FEATURES
 
 @dataclass(frozen=True)
 class ModelConfig:
-    architecture: str = "asg"
+    architecture: str = "tomris-preview"
     hidden: int = 128
     layers: int = 4
     dropout: float = 0.1
@@ -23,12 +23,20 @@ class ModelConfig:
     multiscale: bool = True
 
     def __post_init__(self) -> None:
-        if self.architecture not in ("gru", "asg"):
-            raise ValueError("architecture must be gru or asg")
+        if self.architecture not in ("gru", "tomris-preview", "asg"):
+            raise ValueError("architecture must be gru or tomris-preview (asg is a legacy alias)")
         if self.hidden < 8 or self.hidden % 8 or self.layers < 1:
             raise ValueError("hidden must be a positive multiple of 8; layers must be positive")
         if not 0 <= self.dropout < 1 or not 0 <= self.session_dropout < 1:
             raise ValueError("dropout probabilities must be in [0, 1)")
+
+    @property
+    def display_name(self) -> str:
+        if self.architecture == "gru":
+            return "GRU-CTC"
+        if self.architecture == "asg":
+            return "ASG-CTC (legacy)"
+        return "Tomris-Preview"
 
 
 def time_mask(lengths: Tensor, time: int) -> Tensor:

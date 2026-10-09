@@ -149,3 +149,21 @@ def test_cuda_availability_error(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     with pytest.raises(ValueError, match="CUDA requested"):
         seed_everything(replace(TrainConfig(), device="cuda"))
+
+
+def test_cuda_gru_resume_rejects_hidden_dropout_state_before_device_access(tmp_path, monkeypatch):
+    from paralysis_pipeline.train import train
+
+    torch.save({"history": [{}], "stale": 0}, tmp_path / "last.pt")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    config = TrainConfig(epochs=2, device="cuda")
+    model = ModelConfig(architecture="gru", layers=2, dropout=0.2)
+    with pytest.raises(ValueError, match="CUDA GRU dropout"):
+        train(None, ["train"], ["val"], tmp_path, model, config, {}, resume=True)
+    for supported in (
+        replace(model, dropout=0),
+        replace(model, layers=1),
+        replace(model, architecture="tomris-preview"),
+    ):
+        with pytest.raises(ValueError, match="CUDA requested"):
+            train(None, ["train"], ["val"], tmp_path, supported, config, {}, resume=True)

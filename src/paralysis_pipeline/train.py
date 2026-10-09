@@ -128,6 +128,22 @@ def train(
         raise ValueError("training and validation must be nonempty and disjoint")
     if len(set(train_ids)) != len(train_ids) or len(set(val_ids)) != len(val_ids):
         raise ValueError("duplicate training or validation IDs")
+    if resume:
+        preview = torch.load(out / "last.pt", map_location="cpu", weights_only=True)
+        pending = len(preview["history"]) < config.epochs and preview["stale"] < config.patience
+        if (
+            pending
+            and config.device == "cuda"
+            and model_config.architecture == "gru"
+            and model_config.layers > 1
+            and model_config.dropout > 0
+        ):
+            raise ValueError(
+                "CUDA GRU dropout state does not replay bitwise; preserve the checkpoint and "
+                "restart this run from its seed. Use dropout=0 from the start "
+                "for resumable CUDA GRU."
+            )
+        del preview
     seed_everything(config)
     if resume:
         model, vocabulary, scaler, state = load_checkpoint(out / "last.pt", config.device)
@@ -201,6 +217,7 @@ def train(
         payload = {
             "format_version": 1,
             "model_config": asdict(model_config),
+            "model_name": model_config.display_name,
             "train_config": asdict(config),
             "epoch": epoch,
             "val_metrics": metrics,
@@ -235,6 +252,7 @@ def train(
     _, _, _, selected = load_checkpoint(out / "best.pt")
     summary = {
         "model_config": asdict(model_config),
+        "model_name": model_config.display_name,
         "train_config": asdict(config),
         "best_epoch": selected["epoch"],
         "val_per": best,

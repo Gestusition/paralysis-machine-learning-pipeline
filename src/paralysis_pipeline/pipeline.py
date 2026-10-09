@@ -11,11 +11,13 @@ import json
 import platform
 from contextlib import ExitStack
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 import h5py
 from filelock import FileLock
 
+from paralysis_pipeline.data import session_date
 from paralysis_pipeline.dataset import CompactDataset
 from paralysis_pipeline.evaluate import evaluate, paired_session_bootstrap, write_evaluation
 from paralysis_pipeline.model import ModelConfig
@@ -35,8 +37,36 @@ def file_digest(path: Path | str) -> str:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
+def recording_sessions(plan: dict) -> list[str] | None:
+    """Use acquisition dates, never release/publication dates, to scope an experiment."""
+    minimum = plan.get("recording_min_date")
+    if minimum is None:
+        return plan.get("sessions")
+    cutoff = date.fromisoformat(minimum)
+    with Path(plan["metadata"]).open(newline="", encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    eligible = set()
+    for row in rows:
+        recorded = session_date(row["session"])
+        if date.fromisoformat(row["date"]) != recorded:
+            raise ValueError("metadata recording date differs from neural session date")
+        if recorded >= cutoff:
+            eligible.add(row["session"])
+    requested = plan.get("sessions")
+    if requested is not None and (not requested or not set(requested) <= eligible):
+        raise ValueError("requested sessions violate recording_min_date")
+    chosen = sorted(eligible if requested is None else set(requested))
+    if not chosen:
+        raise ValueError("no sessions meet recording_min_date")
+    return chosen
+
+
 def validate_experiment(
-    dataset: CompactDataset, splits: Path, metadata: Path, protocol: str
+    dataset: CompactDataset,
+    splits: Path,
+    metadata: Path,
+    protocol: str,
+    recording_min_date: str | None = None,
 ) -> dict:
     """Check complete split metadata without reading any held-out neural features."""
     with splits.open(newline="", encoding="utf-8") as file:
@@ -76,7 +106,7 @@ def validate_experiment(
         inputs.append({"file": filename, "sha256": file_digest(path)})
     if len(rates) != 1:
         raise ValueError("mixed input resolutions are not a controlled experiment")
-    return {
+    result = {
         "dataset": "b2t25",
         "version": "data-v1",
         "protocol": protocol,
@@ -90,6 +120,19 @@ def validate_experiment(
         "indexed_ids_sha256": ids_digest(indexed),
         "python": platform.python_version(),
     }
+    if recording_min_date is not None:
+        cutoff = date.fromisoformat(recording_min_date)
+        sessions = dataset.sessions(indexed)
+        dates = [session_date(s) for s in sessions]
+        if not dates or min(dates) < cutoff:
+            raise ValueError("dataset contains recordings before recording_min_date")
+        result["recording_policy"] = {
+            "min_date": cutoff.isoformat(),
+            "first_recording": min(dates).isoformat(),
+            "last_recording": max(dates).isoformat(),
+            "sessions": sessions,
+        }
+    return result
 
 
 def train_plan(
@@ -101,6 +144,7 @@ def train_plan(
     only: list[str] | None = None,
 ) -> dict:
     plan = json.loads(config_path.read_text(encoding="utf-8"))
+    scoped_sessions = recording_sessions(plan)
     protocol = plan.get("protocol", "standard")
     runs = plan["runs"]
     names = [r["name"] for r in runs]
@@ -128,10 +172,14 @@ def train_plan(
             kind = run.get("representation", plan.get("representation", "compact80"))
             if kind not in datasets:
                 datasets[kind] = stack.enter_context(
-                    open_dataset(plan["data"], plan["splits"], kind, plan.get("sessions"))
+                    open_dataset(plan["data"], plan["splits"], kind, scoped_sessions)
                 )
                 provenances[kind] = validate_experiment(
-                    datasets[kind], Path(plan["splits"]), Path(plan["metadata"]), protocol
+                    datasets[kind],
+                    Path(plan["splits"]),
+                    Path(plan["metadata"]),
+                    protocol,
+                    plan.get("recording_min_date"),
                 )
         dataset = next(iter(datasets.values()))
         train_ids, val_ids = dataset.ids("train", protocol), dataset.ids("val", protocol)
@@ -243,9 +291,13 @@ def compare(
         for _, _, _, payload in checkpoints:
             kind = payload["provenance"]["representation"]
             kind = "compact80" if kind == "int8-dequantized" else kind
-            view = stack.enter_context(open_dataset(data, splits, kind, sessions))
+            policy = payload["provenance"].get("recording_policy", {})
+            requested = sessions if sessions is not None else policy.get("sessions")
+            view = stack.enter_context(open_dataset(data, splits, kind, requested))
             datasets.append(view)
-            provenances.append(validate_experiment(view, splits, metadata, protocol))
+            provenances.append(
+                validate_experiment(view, splits, metadata, protocol, policy.get("min_date"))
+            )
         test_ids = sorted(datasets[0].ids("test", protocol))
         if not test_ids:
             raise ValueError("no test trials in the selected data")
@@ -286,6 +338,7 @@ def compare(
                 "selected_epoch": payload["epoch"],
                 "val_per": payload["val_metrics"]["per"],
                 "model_config": payload["model_config"],
+                "model_name": model.config.display_name,
                 "provenance": provenance,
             }
             write_evaluation(out / run.name, metrics, records)
