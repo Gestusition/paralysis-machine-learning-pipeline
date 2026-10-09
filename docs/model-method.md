@@ -1,4 +1,7 @@
-# Tomris-Preview: current 2025+ experiment
+# Tomris-Preview: historical 2025-recording experiment
+
+This guide records the historical 2025-recording pilot. The main study now uses the
+[2026 neural release and Tomris-Fusion methodology](model-2026-method.md).
 
 [Verified three-seed results and limitations](tomris-2025-results.md).
 

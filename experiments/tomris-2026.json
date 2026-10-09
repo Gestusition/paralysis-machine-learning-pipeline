@@ -1,0 +1,331 @@
+{
+  "dataset": "t15-voice2026",
+  "publication_min_year": 2026,
+  "data": "datasets/voice2026/full",
+  "splits": "datasets/voice2026/splits/splits.csv",
+  "metadata": "datasets/voice2026/metadata/trials.csv",
+  "representation": "voice2026-int8_80",
+  "protocol": "standard",
+  "runs": [
+    {
+      "name": "gru-s0-lr0.001",
+      "family": "gru-s0",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.001,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 0,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "gru-s0-lr0.003",
+      "family": "gru-s0",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 0,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "tomris-preview-s0-lr0.001",
+      "family": "tomris-preview-s0",
+      "model": {
+        "architecture": "tomris-preview",
+        "hidden": 96,
+        "layers": 5,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.001,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 0,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "tomris-preview-s0-lr0.003",
+      "family": "tomris-preview-s0",
+      "model": {
+        "architecture": "tomris-preview",
+        "hidden": 96,
+        "layers": 5,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 0,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "gru-s1-lr0.001",
+      "family": "gru-s1",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.001,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 1,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "gru-s1-lr0.003",
+      "family": "gru-s1",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 1,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "tomris-preview-s1-lr0.001",
+      "family": "tomris-preview-s1",
+      "model": {
+        "architecture": "tomris-preview",
+        "hidden": 96,
+        "layers": 5,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.001,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 1,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "tomris-preview-s1-lr0.003",
+      "family": "tomris-preview-s1",
+      "model": {
+        "architecture": "tomris-preview",
+        "hidden": 96,
+        "layers": 5,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 1,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "gru-s2-lr0.001",
+      "family": "gru-s2",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.001,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 2,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "gru-s2-lr0.003",
+      "family": "gru-s2",
+      "model": {
+        "architecture": "gru",
+        "hidden": 96,
+        "layers": 2,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 2,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "tomris-preview-s2-lr0.001",
+      "family": "tomris-preview-s2",
+      "model": {
+        "architecture": "tomris-preview",
+        "hidden": 96,
+        "layers": 5,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.001,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 2,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "tomris-preview-s2-lr0.003",
+      "family": "tomris-preview-s2",
+      "model": {
+        "architecture": "tomris-preview",
+        "hidden": 96,
+        "layers": 5,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.003,
+        "weight_decay": 0.01,
+        "patience": 8,
+        "seed": 2,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "tomris-no-gates",
+      "family": "tomris-no-gates",
+      "model": {
+        "architecture": "tomris-preview",
+        "hidden": 96,
+        "layers": 5,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": false,
+        "multiscale": true
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.001,
+        "patience": 8,
+        "seed": 0,
+        "device": "cuda",
+        "threads": 3
+      }
+    },
+    {
+      "name": "tomris-single-scale",
+      "family": "tomris-single-scale",
+      "model": {
+        "architecture": "tomris-preview",
+        "hidden": 96,
+        "layers": 5,
+        "dropout": 0,
+        "session_dropout": 0.4,
+        "array_gates": true,
+        "multiscale": false
+      },
+      "training": {
+        "epochs": 40,
+        "batch_size": 16,
+        "learning_rate": 0.001,
+        "patience": 8,
+        "seed": 0,
+        "device": "cuda",
+        "threads": 3
+      }
+    }
+  ]
+}

@@ -58,11 +58,12 @@ def normalize_sentence(sentence: str) -> str:
     return " ".join(_NON_WORD.sub(" ", sentence.lower()).split())
 
 
-def _check_unique(refs: Sequence[TrialRef]) -> None:
+def _check_unique(refs: Sequence[TrialRef], *, allow_unassigned: bool = False) -> None:
     duplicates = [tid for tid, n in Counter(r.trial_id for r in refs).items() if n > 1]
     if duplicates:
         raise ValueError(f"duplicate trial ids: {duplicates[:5]}")
-    bad = {r.source_split for r in refs} - {"train", "val"}
+    allowed = {"train", "val", *(["unassigned"] if allow_unassigned else [])}
+    bad = {r.source_split for r in refs} - allowed
     if bad:
         raise ValueError(f"only labelled train/val source splits can be assigned, got {bad}")
 
@@ -176,7 +177,7 @@ def check_no_leakage(refs: Sequence[TrialRef], assignment: dict[str, str], proto
     """
     if protocol not in INDEPENDENT_PAIRS:
         raise ValueError(f"unknown protocol {protocol!r}")
-    _check_unique(refs)
+    _check_unique(refs, allow_unassigned=True)
     by_id = {r.trial_id: r for r in refs}
     unknown = set(assignment) - set(by_id)
     missing = set(by_id) - set(assignment)

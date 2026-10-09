@@ -1,67 +1,69 @@
 # Kıraç and Davut task verification
 
-Verified locally on **2026-10-09**, Windows / Python 3.14.6. All implementation and
-experiment tasks assigned to Kıraç and Davut in the README are complete within the
-documented pilot scope. The instructor's minimum year applies to **dataset publication**;
-the 2025-07-03 neural release qualifies, and its older recordings are eligible.
-The completed six-session pilot remains frozen. Article writing, the article reporting module and
-CI maintenance remain assigned to Arda.
+Verified on **2026-10-09**, Windows / Python 3.14.6 / RTX 4060 Laptop GPU.
+The main study **actually trains on the May 2026 T15 neural release**; it is not
+just a source catalogue. Kıraç and Davut's implementation, registered experiments
+and validation tasks in the README are complete. Article writing, the article
+reporting module, article charts and existing CI maintenance remain Arda's work.
+
+The instructor's minimum year means **dataset publication**, preferably 2026.
+The publisher lists the neural archive only in its May 08, 2026 version; the initial
+May 14, 2025 version contains the control experiment. The paper is from 2025,
+and these recordings are from 2023–2024. These dates are explicitly distinguished.
 
 ## Responsibility to evidence
 
 | Owner | Assigned work | Evidence |
 |---|---|---|
-| Davut | Dataset source, license and limitations | Dryad publisher/API metadata reconfirm CC0 and the pinned raw archive size/SHA-256. Acquisition dates and the separate typing task are documented. |
-| Davut | Data loading and schema/label validation | All 45 compact sessions and 9,498 labelled trials cross-check against 86 raw HDF5 files, including identity, sentence, targets and lengths. Lazy indexing validates schema without reading neural arrays; loading validates array values. |
-| Davut | Splitting and validation strategy | Original standard/chronological assignments pass complete block/sentence leakage checks. Duplicate/invalid split rows, unknown partitions and tables changed after indexing are rejected. The separate 2025 split remains 407 train / 250 val / 122 test / 57 excluded. |
-| Davut | Preprocessing fitted on train only | Behavioral tests prove train-only streaming statistics and stable session indices. Raw-to-compact values match the declared four-bin averaging and scale-10 quantization exactly: zero clipped values and zero CTC-infeasible trials at stride 1. |
-| Davut | Reproducible acquisition and bounded access | Live release tests verify the pinned sizes/digests and ranged ZIP stream. Installed full data pass file hashes; unexpected input files also invalidate installation. Lazy batching, file limits, memory reporting and interrupted-download repair are covered. |
-| Davut | Supplementary conversion | Both publisher pickle sizes/SHA-256 values are verified before conversion. All four regenerated CSVs match existing tables after LF/CRLF normalization. The documented day-76 aggregate/detail mismatch remains preserved. |
-| Kıraç | Fresh models and 2025 scope integration | GRU and Tomris models, masking/causality, unknown-session fallback and known-signal learning are covered. Scope tests prove older neural trials never enter scoped model fitting/training/test decoding. |
-| Kıraç | Training, tuning and checkpoint selection | All 14 registered primary runs and three compaction runs are complete. Both CPU architectures recover identical weights after first-epoch and checkpoint-publication interruptions. Selection locks workers and verifies summaries against durable stopping state, history, checkpoint and train/val membership. |
-| Kıraç | Frozen final comparison and evaluation | Nine primary/control and three compaction checkpoint hashes match existing final ledgers. Their recorded predictions reproduce PER/edit counts and paired session bootstraps on the same 122 IDs / 3,517 tokens. Final prediction references join to dataset metadata. |
-| Kıraç | Reproduction and handoff to reporting | `compare --selection` verifies validation winners under locks and permits only registered matched controls. JSONL retains `trial_id`, session, targets, predictions and edit counts for Arda's joins. Public commands appear in the model guide. |
+| Davut | Suitable source, license and limitations | Complete 26,158,469,306-byte Dryad neural ZIP matches pinned SHA-256; publisher version 441124/file 4750565. CC0 neural data, separate dictionary/reference-code licenses, cue-derived targets and one-participant limitations are documented. |
+| Davut | Data loading and validation | `voice.py` validates MATLAB participant/session/bin metadata, aligned time × 256 feature types and cues; `VoiceDataset` validates all 37 prepared session schemas and identities. The published voice weights are never imported. |
+| Davut | Preprocessing and representations | Every one of 8,489 trials and all four views match independent reconstruction from source MATLAB floats. Original meaningful cue text is preserved. There are zero CTC-infeasible trials, 39 clipped values at 20 ms and five at 80 ms. |
+| Davut | Splits and validation strategy | Chronological whole sessions: 25 train / six validation / six test. Counts 5,118 / 1,496 / 1,750; 125 sentence/pronunciation overlaps excluded. Both forms of overlap are audited independently. |
+| Davut | Train-only preparation and bounded access | Pipeline normalization and vocabulary fit train only; held-out days use pooled training statistics and identity adapters. Four precomputed views share IDs; lazy access and a bounded HDF5 cache avoid eager full-data loading. Publisher causal preprocessing is disclosed separately. |
+| Davut | Reproduction and integrity | Source, prepared input, metadata and split hashes are pinned; changed values/tables fail before experimentation. New CSV attributes preserve digest bytes on Windows/Linux. Fresh-directory reproduction commands protect existing outputs. |
+| Davut | Earlier data/supplementary handoff | All 45 historical compact sessions/9,498 labelled trials were audited against 86 raw HDF5 files. Both supplementary pickle hashes were verified before conversion; four CSVs match after LF/CRLF normalization. Historical source discrepancies remain documented. |
+| Kıraç | Fresh models and integration | GRU, causal Tomris-Preview and causal Tomris-Fusion train from random initialization on the 2026 release. Three-seed comparisons, a close parameter-count control, gate/scale ablations and a disclosed memory/capacity comparison are complete. |
+| Kıraç | Training, tuning and recovery | All 31 registered runs completed: 14 original-TCN, 14 Fusion/control, three representations. Rates/checkpoints use validation only. CPU interruption regressions and synthetic CUDA GRU/TCN/Fusion recovery reproduce identical weights (maximum difference zero). |
+| Kıraç | Frozen final evaluation | 21 checkpoints decoded the same 1,750 IDs / 42,321 tokens once per checkpoint. Independent audit recomputes all 36,750 prediction rows, metadata joins, Levenshtein distances, edit counts, corpus PER and paired session bootstrap intervals without rerunning decoding. |
+| Kıraç | Review fixes and reporting interface | Durable epoch-zero/last checkpoints, recoverable best publication, validated completion state, selection locks, finite decoding and denominator checks are covered. JSONL retains `trial_id`, session, reference, hypothesis and counts for Arda's joins. |
 
-## Independent data and result audit
+## Measured outcomes and boundaries
 
-The audit verified the original raw archive SHA-256
-`fb828fa7ef937aca405d6912addc876f6747f75a8a1711f6d2052aacf34ec5b5` and every compact
-trial's actual feature transformation. Maximum observed quantization error was
-0.05000019 SD (float32 rounding), consistent with the documented 0.05 SD bound.
-Original standard counts remain 7,243 train / 703 val / 1,264 test / 288 excluded.
+The [2026 results](tomris-2026-results.md) publish all seeds, selected rates, epochs,
+edit counts, parameter counts, matched component controls, representation comparison
+and confidence intervals. The close-parameter GRU mean PER is **49.6530%** versus
+**50.8235%** for Fusion; original width-96 GRU is **48.8670%** versus **51.3039%**
+for Preview. These experiments do not support an accuracy-superiority claim.
+Component effects are single-seed findings; bootstrap uncertainty concerns six
+sessions of this participant, not a clinical population.
 
-The primary mean test PER remains **59.3783% for GRU** and **66.8183% for Tomris**.
-Compaction PER remains **75.2914% float20**, **75.2630% int8_20** and **64.2024%
-int8_80**. These findings and scientific limits are unchanged in
-[the measured results](tomris-2025-results.md). Test decoding was not repeated:
-metrics were recomputed from the frozen prediction records.
+References are canonical pronunciations of cues, not acoustic phone annotations.
+No word/language-model decoder or measured online latency supports WER or communication
+benefit claims. The source is BrainGate, not Neuralink. The new release shares 25
+collection dates with the older source; none of the new test rows matches an older
+session/cue pair, but this remains the same participant rather than a new cohort.
 
-The before/after inventory confirms **248 protected data/experiment files unchanged**,
-including original metadata/splits, compact/raw inputs and the audited completed
-training/final artifacts. Independent local evidence is retained under
-`artifacts/pr10-completion-audit/`: source metadata, preserved hashes, `results.json`,
-`final-checks.json`, logs, rebuilt supplementary CSVs and package distributions.
-Generated predictions, models and raw sources remain ignored by Git.
+The [public audit record](evidence/voice-2026-audit.json) pins completed runs,
+checkpoints, final prediction files, counts and paired intervals; the
+[validation table](evidence/voice-2026-validation.csv) includes all candidate rates.
+Full local histories, predictions, raw-source audits and package checks are retained
+under `artifacts/voice-2026*/`. Raw arrays, model weights and per-trial predictions
+remain ignored by Git. This is the implementation/evaluation handoff, not Arda's article.
 
-Publisher sources: [speech dataset](https://datadryad.org/dataset/doi:10.5061/dryad.dncjsxm85),
-[pinned speech file metadata](https://datadryad.org/api/v2/versions/374060/files),
-[typing dataset](https://datadryad.org/dataset/doi:10.5061/dryad.cz8w9gjjk).
+## Preservation and verification
 
-## Regression fixes and checks
+The original before/after inventory confirms **248 protected files unchanged**,
+including historical inputs, metadata, splits and completed experiment artifacts.
+The [2025 pilot results](tomris-2025-results.md) remain historical evidence under
+their original acquisition-date restriction; that restriction is not the instructor's
+publication-year condition and is not applied to the new study.
 
-The review exposed gaps beyond the original passing suite: duplicate split rows,
-malformed lazy headers, unrecorded installed inputs, inconsistent completed summaries,
-unlocked selection, interrupted initial/checkpoint publication, nonfinite decoding and
-misaligned bootstrap denominators. Focused regressions reproduce these cases and verify
-their rejection/recovery. The GPU environment command now includes the required file lock
-dependency; the installed training package is also checked independently of the source tree.
-
-Final local validation: **232 tests passed**, two opt-in network tests skipped in the
-default suite, **97.75% branch-inclusive coverage**. The two live release tests passed
-separately. Ruff lint/format, wheel/sdist build, isolated installed-wheel smoke test,
-training-module imports and installed dependency checks passed. New interruption
-regressions ran on CPU for both architectures; existing GPU/CPU experiment artifacts
-were audited without retraining or repeating held-out decoding.
+Latest full local suite: **249 passed**, two opt-in network tests skipped,
+**96.78% branch-inclusive coverage**. The two real-release network checks passed
+separately during the review. Ruff lint/format, wheel/sdist builds, isolated wheel
+installation, installed 2026 adapter and installed Fusion inference passed.
+The wheel retains the third-party license notice. Real 2026 source conversion and
+all experiment results were audited separately from synthetic unit/integration tests.
 
 ```sh
 uv sync --locked
@@ -71,14 +73,9 @@ uv run --frozen ruff format --check .
 uv build --no-sources
 ```
 
-To run the two separate live release checks in PowerShell:
+The [2026 model guide](model-2026-method.md#reproduce-and-hand-off) gives preparation,
+training and final comparison commands. Remote CI is reported separately on
+[PR #10](https://github.com/Gestusition/paralysis-machine-learning-pipeline/pull/10);
+local experiments are not presented as CI-trained models. The PR remains unmerged.
 
-```powershell
-$env:B2T25_LIVE = '1'
-uv run --frozen pytest -q tests/test_download_live.py
-Remove-Item Env:B2T25_LIVE
-```
-
-The [model guide](model-method.md) includes complete primary and compaction reproduction
-commands. Existing completed experiment directories and final ledgers are retained;
-choose fresh output paths for a new prospectively defined experiment.
+Publisher: [May 2026 neural release](https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f).

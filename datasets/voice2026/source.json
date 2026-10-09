@@ -1,0 +1,94 @@
+{
+  "dataset": "t15-voice2026",
+  "version": "voice2026-v1",
+  "publication_date": "2026-05-08",
+  "license": "CC0-1.0",
+  "dataset_doi": "10.5061/dryad.2280gb64f",
+  "publisher_version": 441124,
+  "source_bin_ms": 10,
+  "source": "https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f",
+  "asset": {
+    "file": "t15_neural_data.zip",
+    "file_id": 4750565,
+    "size": 26158469306,
+    "sha256": "26e40f7aa693345a181ad175d9f0b3dbadadc45a82a9461711da2fdc0e1292dc",
+    "metadata_url": "https://datadryad.org/api/v2/files/4750565"
+  },
+  "targets": "CMUdict first pronunciation, stress removed, word boundaries included",
+  "cmudict_version": "1.1.3",
+  "lexicon_sha256": "81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22",
+  "cue_corrections": {
+    "word_aliases": {
+      "aking": "making",
+      "diesn't": "doesn't",
+      "excercise": "exercise",
+      "fransisco": "francisco"
+    },
+    "pronunciations": {
+      "pike's": [
+        "P",
+        "AY",
+        "K",
+        "S"
+      ],
+      "tollway": [
+        "T",
+        "OW",
+        "L",
+        "W",
+        "EY"
+      ]
+    }
+  },
+  "date_mapping": "public T15 implant date 2023-07-17 plus published post-implant day",
+  "n_trials": 8489,
+  "n_sessions": 37,
+  "split_counts": {
+    "train": 5118,
+    "val": 1496,
+    "excluded": 125,
+    "test": 1750
+  },
+  "split_method": "chronological whole-session holdout; sentence-overlap exclusion; block=0 means whole-session grouping",
+  "files": {
+    "t15.2023.08.11.h5": "7022c49255f2162868797417fe939dc74d7a1168f05105e14b06c64aab4a3bbd",
+    "t15.2023.08.13.h5": "2a1d2897910f4cef5ef53daead67fd0b0f3d1a0f9b814ab12791d0f870c45ac4",
+    "t15.2023.08.18.h5": "806dc6519413895baa5275b39c3b1307267b8f24506f4e498bfdb59ccc414041",
+    "t15.2023.08.20.h5": "f5d7e7960bb9d9874c38acf7f54e4794f508bea9446da49740afbf702358f22c",
+    "t15.2023.08.25.h5": "4de9afad6e640de62937a259a225e838acf3e8bfbf4b8f7301407aad8898fafa",
+    "t15.2023.08.27.h5": "7d10879de1b818b192a5c5c3d51edacec3aaa8d78062d86256c2e20f01da2120",
+    "t15.2023.09.01.h5": "ae2e622993dd8d032587bbd92898f98952a23cfdd264e4fabc2dbb650f6e853f",
+    "t15.2023.09.03.h5": "f129071f9f4dc726bc41c495ea420c555d0d5564e28ffe6fb85bd6b6b179e181",
+    "t15.2023.09.22.h5": "6ed29681e3a2ea298941093991057e55c355c7477d17631b7c934011bbe93ac1",
+    "t15.2023.09.24.h5": "f00192ea8e168c41604fb1b86a3582444e24b34de46ad4d0b876b7017b260a3c",
+    "t15.2023.09.29.h5": "5398aa2f8b594c54861c71f5685ca91241918995320c2c386f0fc7d6dcbf1991",
+    "t15.2023.10.01.h5": "8e084842678df4c02ae371e0374ae8fd577ad2d656178b3b4390f2d42f816246",
+    "t15.2023.10.06.h5": "b852af87418405eb9f01362aff2dea84ef5980fbcc9f73416da5e51f53db24ba",
+    "t15.2023.10.13.h5": "6d412380af202786eef405e356a55b933d8ca89519aae3d17d441fc7d11963ae",
+    "t15.2023.10.15.h5": "68fcab8fdf869301029c1ea6862e66428ffaab45c06dda2b47d034c3a27cd8d9",
+    "t15.2023.10.20.h5": "d5709b46bb712f275d60b3bd1bbc791c34154fb390eb2120b7f196d417215f94",
+    "t15.2023.10.22.h5": "555e6775ac6c1ae746dd369189dea2e7d1a1ff9a00474012c6c566710fc523a6",
+    "t15.2023.10.27.h5": "c6c50309d90e3f2adee2507b48ba0409338cf00db78a831db64c9d79c2a513ec",
+    "t15.2023.10.29.h5": "63e68f2548dd090499f3e679c05752343fb46d109a5159475e6a3a1670988258",
+    "t15.2023.11.03.h5": "18c9d37b935f788cce2bb06ac93483d80cd140ed3f6edd2884cd9e321c324a2c",
+    "t15.2023.11.04.h5": "3f2f4ac30c1b3f42c6451156f27901c71ff0ef446875bfe9ea6dbebc7f8d2c3c",
+    "t15.2023.11.17.h5": "2edb962770bd8299927a369b7eb55c26e9db264ed10534e2dc75b0ae7086761c",
+    "t15.2023.11.26.h5": "8e152b6e31002b781807a726dcd9acea4f31d826a549b5508ddb6c3aa7d7692b",
+    "t15.2023.12.01.h5": "9ef2b9ba2d6655eff852c175fe0fad5a0b25a05eeb8f9b32ad07184726b42184",
+    "t15.2023.12.03.h5": "7a76295e5d2ed15d4ed0b8b380ea57e34d857088cb9de49935977f5f12ebf29b",
+    "t15.2023.12.08.h5": "3932cc6ade1458b7205caf2a053bd9ab5295f14747c638bf20c25cdf1424e344",
+    "t15.2023.12.10.h5": "04514ad4e7a67c200d4b2b6972e1e0607f91366c3b057fad76b017dee7e9184a",
+    "t15.2023.12.17.h5": "bc7f9169f4de9438b2aa109fecfa15a86b78bb2bae7757572d3e78f46d4452d5",
+    "t15.2023.12.29.h5": "b9786b19d53ea320670f9a1bbf5f88d8b80b9f83268c2ef869d4d5215dc7e9b0",
+    "t15.2024.01.05.h5": "5858aed263190b7be24adb014ccbc8e95628166b45d1957769e176afabe32143",
+    "t15.2024.01.07.h5": "08b8d7a09fa51f9a23cd7e5399d8dca15c52b24663cdfa3dd8b832e38288a156",
+    "t15.2024.01.12.h5": "38a238558c91fe7a3352ff45368a4bc019e1ac8a625b8383bcd88fe43a63eae0",
+    "t15.2024.01.14.h5": "2767a1b9f0645a4a0d45d1b3bbace3dd85c3fd547e30d2ca63a376d0e18bfb40",
+    "t15.2024.01.19.h5": "7353340bac1fa4a41de0c23791500a260f8256275479ac3c90c7a9e6a0712364",
+    "t15.2024.01.21.h5": "1c025843875a0db67dad22b440793fc7cba5dd544430e1e1df3cebe61cbb81ec",
+    "t15.2024.01.26.h5": "8c7d013936d78d9a3e633118df7c573b5b436020f8559126926dd23382afa9da",
+    "t15.2024.01.28.h5": "9e98fed24cfa7f769cbc79826cbff37722b9f49b8600ad16771383babc8be558"
+  },
+  "metadata_sha256": "54019aed2462cf7f2373dd94e25f27a3abc300b02d57d556730a5656ccf32db0",
+  "splits_sha256": "fdc1a2237c2ed0e2c28cf21c8cacc0ae0ae71fe55356f1046c40180dd6d6375d"
+}

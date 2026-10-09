@@ -2,8 +2,8 @@
 
 The instructor's recency requirement concerns **dataset publication/release year**:
 at least **2025**, preferably **2026**. Earlier recording dates do not disqualify a
-2026 dataset. The current, independently verified Brain-to-Text neural release is
-dated 2025-07-03; its six-session pilot remains a frozen experiment design.
+2026 dataset. The [current training data](../voice2026/README.md) use the T15 neural
+release from 2026-05-08. The earlier Brain-to-Text six-session pilot is preserved.
 
 ## Speech datasets eligible by publication year
 
@@ -13,12 +13,11 @@ metadata, CC0 licenses, archive sizes and SHA-256 values, checked on 2026-10-09:
 | Source | Relevant release | Fit to this task | Current use |
 |---|---|---|---|
 | [Anarthric speech / T17](https://datadryad.org/dataset/doi:10.5061/dryad.vq83bk481) | 2026-03-04; recorded in 2024 | Intended speech with ALS/locked-in syndrome; MATLAB blocks and 10 ms bins, with sentence cues | Source verified; neural arrays not acquired/trained. Needs a T17 schema and target adapter for this T15 pipeline. |
-| [Voice synthesis / T15](https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f) | Neural data added 2026-05-08; initial control release 2025-05-14 | Same participant; neural MATLAB data, cues, speech timings and aligned LPCNet targets | Source verified; neural arrays not acquired/trained. Preprocessing/targets differ from the current phoneme benchmark. |
+| [Voice synthesis / T15](https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f) | Neural data added 2026-05-08; initial control release 2025-05-14 | Same participant; neural MATLAB data and cues | **Acquired, hash-verified and integrated** through `voice.py`. Fresh GRU/Tomris training uses this 2026 release with cue-derived phoneme targets. |
 
-Both meet the year rule. Neither is represented as a measured Tomris experiment.
-The original `.mat` schema, participant/feature layout, target conversion and
-independent splits need validation before a new benchmark can produce comparable
-results. Completed experiments retain the fully validated 2025 neural release.
+Both meet the year rule. T15 is now the main training source; its schema, feature layout,
+target conversion and whole-session splits are documented in the
+[dataset guide](../voice2026/README.md). The T17 candidate remains separate and untrained.
 
 The [2026 long-term independent-use paper](https://www.nature.com/articles/s41591-026-04414-6)
 provides figure/statistical data but states that independent-use neural signals and

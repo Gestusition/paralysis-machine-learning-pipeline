@@ -12,7 +12,7 @@ def seeded():
     seed_everything(TrainConfig(threads=1))
 
 
-@pytest.mark.parametrize("architecture", ["gru", "asg"])
+@pytest.mark.parametrize("architecture", ["gru", "asg", "tomris-fusion"])
 def test_shapes_gradients_padding_and_causality(architecture):
     model = PhonemeDecoder(
         ModelConfig(architecture=architecture, hidden=16, layers=2, dropout=0, session_dropout=0), 2
@@ -103,7 +103,7 @@ def test_consistency_ignores_padding_and_detaches_teacher():
     assert clean.grad is None and noisy.grad is not None
 
 
-@pytest.mark.parametrize("architecture", ["gru", "asg"])
+@pytest.mark.parametrize("architecture", ["gru", "asg", "tomris-fusion"])
 def test_ctc_model_can_learn_known_neural_to_phoneme_mapping(architecture):
     model = PhonemeDecoder(
         ModelConfig(architecture=architecture, hidden=16, layers=1, dropout=0, session_dropout=0), 1

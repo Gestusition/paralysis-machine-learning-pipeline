@@ -23,8 +23,10 @@ class ModelConfig:
     multiscale: bool = True
 
     def __post_init__(self) -> None:
-        if self.architecture not in ("gru", "tomris-preview", "asg"):
-            raise ValueError("architecture must be gru or tomris-preview (asg is a legacy alias)")
+        if self.architecture not in ("gru", "tomris-preview", "tomris-fusion", "asg"):
+            raise ValueError(
+                "architecture must be gru, tomris-preview or tomris-fusion (asg alias)"
+            )
         if self.hidden < 8 or self.hidden % 8 or self.layers < 1:
             raise ValueError("hidden must be a positive multiple of 8; layers must be positive")
         if not 0 <= self.dropout < 1 or not 0 <= self.session_dropout < 1:
@@ -36,6 +38,8 @@ class ModelConfig:
             return "GRU-CTC"
         if self.architecture == "asg":
             return "ASG-CTC (legacy)"
+        if self.architecture == "tomris-fusion":
+            return "Tomris-Fusion"
         return "Tomris-Preview"
 
 
@@ -94,6 +98,11 @@ class PhonemeDecoder(nn.Module):
                     for i in range(config.layers)
                 ]
             )
+            if config.architecture == "tomris-fusion":
+                # A single unidirectional layer supplies full-prefix memory after
+                # physical-group weighting and local multiscale feature extraction.
+                # No hidden cuDNN dropout state: external block/session dropout replays.
+                self.memory = nn.GRU(config.hidden, config.hidden, batch_first=True)
         self.norm = nn.LayerNorm(config.hidden)
         self.head = nn.Linear(config.hidden, N_CLASSES)
 
@@ -126,4 +135,7 @@ class PhonemeDecoder(nn.Module):
             x = x * mask
             for block in self.blocks:
                 x = block(x, mask)
+            if self.config.architecture == "tomris-fusion":
+                memory, _ = self.memory(x)
+                x = (x + memory) * mask
         return self.head(self.norm(x))

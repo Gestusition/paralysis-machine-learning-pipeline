@@ -81,6 +81,7 @@ def validate_experiment(
     protocol: str,
     recording_min_date: str | None = None,
     expected_sessions: list[str] | None = None,
+    publication_min_year: int | None = None,
 ) -> dict:
     """Check complete split metadata without reading any held-out neural features."""
     with splits.open(newline="", encoding="utf-8") as file:
@@ -139,12 +140,15 @@ def validate_experiment(
             with h5py.File(path, "r") as file:
                 rates.add(int(file.attrs["bin_ms"]))
             filename = path.name
-        inputs.append({"file": filename, "sha256": file_digest(path)})
+        digest = file_digest(path)
+        if hasattr(dataset, "source") and dataset.source["files"].get(path.name) != digest:
+            raise ValueError("prepared input differs from the verified 2026 source transform")
+        inputs.append({"file": filename, "sha256": digest})
     if len(rates) != 1:
         raise ValueError("mixed input resolutions are not a controlled experiment")
     result = {
-        "dataset": "b2t25",
-        "version": "data-v1",
+        "dataset": getattr(dataset, "dataset_name", "b2t25"),
+        "version": getattr(dataset, "version", "data-v1"),
         "protocol": protocol,
         "splits_sha256": file_digest(splits),
         "metadata_sha256": file_digest(metadata),
@@ -156,6 +160,21 @@ def validate_experiment(
         "indexed_ids_sha256": ids_digest(indexed),
         "python": platform.python_version(),
     }
+    if hasattr(dataset, "source"):
+        result["source_release"] = dataset.source
+        if (
+            result["metadata_sha256"] != dataset.source["metadata_sha256"]
+            or result["splits_sha256"] != dataset.source["splits_sha256"]
+        ):
+            raise ValueError("2026 metadata/split tables differ from the verified preparation")
+    if publication_min_year is not None:
+        published = date.fromisoformat(result.get("source_release", {})["publication_date"])
+        if published.year < publication_min_year:
+            raise ValueError("dataset release does not meet the minimum publication year")
+        result["publication_policy"] = {
+            "minimum_year": publication_min_year,
+            "publication_date": published.isoformat(),
+        }
     if recording_min_date is not None:
         cutoff = date.fromisoformat(recording_min_date)
         sessions = dataset.sessions(indexed)
@@ -211,6 +230,7 @@ def train_plan(
                     protocol,
                     plan.get("recording_min_date"),
                     scoped_sessions,
+                    plan.get("publication_min_year"),
                 )
         dataset = next(iter(datasets.values()))
         train_ids, val_ids = dataset.ids("train", protocol), dataset.ids("val", protocol)
@@ -417,7 +437,13 @@ def compare(
             datasets.append(view)
             provenances.append(
                 validate_experiment(
-                    view, splits, metadata, protocol, policy.get("min_date"), requested
+                    view,
+                    splits,
+                    metadata,
+                    protocol,
+                    policy.get("min_date"),
+                    requested,
+                    payload["provenance"].get("publication_policy", {}).get("minimum_year"),
                 )
             )
         test_ids = sorted(datasets[0].ids("test", protocol))

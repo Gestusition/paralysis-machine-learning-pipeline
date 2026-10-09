@@ -14,6 +14,12 @@ from paralysis_pipeline import data
 from paralysis_pipeline.dataset import CompactDataset, TrialInfo
 
 REPRESENTATIONS = ("compact80", "float20", "int8_20", "int8_80")
+VOICE_REPRESENTATIONS = (
+    "voice2026-float20",
+    "voice2026-float80",
+    "voice2026-int8_20",
+    "voice2026-int8_80",
+)
 
 
 class RawDataset(CompactDataset):
@@ -94,6 +100,10 @@ class RawDataset(CompactDataset):
 
 
 def open_dataset(directory, splits_csv, representation="compact80", sessions=None):
+    if representation in VOICE_REPRESENTATIONS:
+        from paralysis_pipeline.voice import VoiceDataset
+
+        return VoiceDataset(directory, splits_csv, representation, sessions)
     if representation not in REPRESENTATIONS:
         raise ValueError(f"representation must be one of {REPRESENTATIONS}")
     if representation == "compact80":

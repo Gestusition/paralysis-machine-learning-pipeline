@@ -1,4 +1,8 @@
-# Historical ASG-CTC guide (outside current recording-date scope)
+# Historical ASG-CTC guide
+
+This records earlier Brain-to-Text experiments. The main study now uses the
+[2026 T15 neural release and Tomris-Fusion protocol](model-2026-method.md).
+Settings and claims below apply to the historical experiment.
 
 ## Research question and proposed contribution
 
@@ -119,7 +123,7 @@ environment intact:
 
 ```sh
 uv venv artifacts/.venv-gpu --python 3.14
-uv pip install --python artifacts/.venv-gpu/Scripts/python.exe --index-strategy unsafe-best-match --index https://download.pytorch.org/whl/cu128 torch==2.10.0+cu128 numpy h5py "filelock>=4,<5"
+uv pip install --python artifacts/.venv-gpu/Scripts/python.exe --index-strategy unsafe-best-match --index https://download.pytorch.org/whl/cu128 torch==2.10.0+cu128 numpy h5py scipy cmudict "filelock>=4,<5"
 uv pip install --python artifacts/.venv-gpu/Scripts/python.exe --no-deps -e .
 artifacts/.venv-gpu/Scripts/python.exe -m paralysis_pipeline.pipeline train --config experiments/standard.json --out artifacts/standard --device cuda
 ```

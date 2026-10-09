@@ -42,3 +42,8 @@ datasets/b2t25/*.zip
 datasets/b2t25/SHA256SUMS
 datasets/b2t25/t15_pretrained_rnn_baseline/
 dist-data/
+
+# Original 2026 release and derived neural arrays; metadata/configs stay tracked.
+datasets/voice2026/full/
+datasets/voice2026/raw/
+datasets/voice2026/*.zip
