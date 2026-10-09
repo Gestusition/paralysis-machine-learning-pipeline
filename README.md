@@ -5,12 +5,23 @@ development workflow. The dataset layer (loading, validation, splits and preproc
 is in place (Davut's part). Kıraç's model training, evaluation and pipeline integration
 are implemented as **Tomris-Preview**; article writing and reporting remain Arda's part.
 
-**Current scope:** recordings acquired on or after **2025-01-01**. Six eligible T15
+Kıraç and Davut's assigned tasks have been checked together against the code, real
+data and completed experiment artifacts. See the [task verification record](docs/team-verification.md)
+for the fixes, evidence and reproduction commands.
+
+**Dataset recency:** use dataset releases from **2025 or later**, preferably **2026**.
+This requirement concerns publication/release year. The pinned Brain-to-Text neural
+data were added to Dryad on **2025-07-03**; all 45 sessions in that neural release
+meet this requirement regardless of recording date. See the
+[2026 dataset review](datasets/related-2026/README.md) for newer candidates.
+
+**Completed pilot scope:** recordings acquired on or after **2025-01-01**. Six selected T15
 sessions span 2025-01-10–2025-04-13. Original files stay unchanged; a separate split gives
 407 train, 250 validation and 122 test trials. Models start from scratch. See the
 [model guide](docs/model-method.md), [measured results](docs/tomris-2025-results.md), and
 [related 2026 release](datasets/related-2026/README.md).
-Publication year does not substitute for recording date; no 2026-recorded neural data is claimed.
+The six-session restriction is this pilot's frozen design, not the instructor's year rule.
+No 2026 dataset is claimed as trained; existing results and artifacts are preserved.
 
 ```sh
 uv run --frozen python -m paralysis_pipeline.scope --out artifacts/tomris-scope-2025
@@ -78,6 +89,8 @@ README has the details: *Setting up the data* and *Training on the full dataset*
 - [x] Connect lazy data preparation, seeded training, frozen final comparisons and trial-level reporting outputs.
 - [x] Write integration tests for leakage controls, checkpoint restore, exact interrupted-run resume,
   chronology, representation comparisons and known-signal learning.
+- [x] Verify frozen validation selection and final comparisons against completed
+  checkpoint state, including first-epoch and checkpoint-publication interruptions.
 
 Tomris-Preview combines array/type group weighting, session adaptation and causal multiscale
 temporal convolution at stride 1. It is a research candidate; scientific novelty and
@@ -113,8 +126,8 @@ completed experiments are:
 - [x] Complete the three-seed GRU/Tomris comparison on the current 2025 scope.
 - [x] Complete float20/int8_20/int8_80 comparison on the same scope.
   [Measured outcomes and limitations](docs/tomris-2025-results.md).
-  [Earlier pilot results](docs/experiment-results.md) remain historical evidence outside
-  the new acquisition-date restriction.
+  [Earlier pilot results](docs/experiment-results.md) remain historical evidence from
+  the same eligible 2025 neural release, under different experiment scopes.
 
 Agreed interface: evaluation outputs should carry `trial_id` so they can be joined to
 `metadata/trials.csv` (post-implant day, corpus) for reporting.
@@ -164,6 +177,9 @@ CTC-feasibility measurements.
 - [x] Write tests for data loading, preprocessing, and data splitting
   (`tests/test_data.py`, `test_split.py`, `test_preprocessing.py`, `test_build.py`,
   `test_supplementary.py`, `test_dataset.py`, `test_download.py`).
+- [x] Independently verify all 9,498 compact trials against the original raw transform;
+  reject malformed lazy input schemas, duplicate/invalid split rows and unexpected
+  installed files before they can become experiment inputs.
 - [x] Convert Dryad `t15_personalUse.pkl` and `t15_copyTask.pkl` for the article:
   `supplementary.py` (restricted unpickler, checksum-verified inputs). Output is in
   `datasets/b2t25/supplementary/`.

@@ -6,11 +6,17 @@ Tomris-Preview is the proposed array/session-gated causal CTC decoder, previousl
 called ASG-CTC. Renaming does not establish scientific novelty. Priority/superiority
 remain hypotheses; the legacy `asg` identifier still reads preserved checkpoints.
 
-## Recording-date policy
+## Dataset release policy and frozen pilot scope
 
-Approved recordings were **acquired** between **2025-01-10 and 2025-04-13**, across
-six T15 sessions. Publication/upload dates cannot substitute for acquisition dates.
-No 2026-recorded neural data is claimed. All six compact files match Davut's flash
+The instructor's recency requirement is **dataset publication/release in 2025 or later,
+preferably 2026**. Brain-to-Text's neural files were added in the **2025-07-03** Dryad
+release, so its 45 sessions qualify even when recorded earlier. The original paper
+and supplementary publication in 2024 are separate from that neural release.
+
+The completed pilot selected recordings **acquired** between **2025-01-10 and
+2025-04-13**, across six T15 sessions. This is a frozen experiment scope, not a
+requirement to discard older recordings from an eligible release.
+All six compact files match Davut's flash
 copy by SHA-256; the flash, original compact files, metadata and splits are preserved.
 
 `scope.py` writes a separate ignored split using Davut's per-session whole-block
@@ -52,6 +58,7 @@ attention/calibration claim. The participant's device is BrainGate, not Neuralin
 uv sync --locked
 uv run --frozen python -m paralysis_pipeline.scope --out artifacts/tomris-scope-2025
 uv run --frozen python -m paralysis_pipeline.pipeline train --config experiments/tomris-preview-2025.json --out artifacts/tomris-preview-2025
+uv run --frozen python -m paralysis_pipeline.pipeline compare --selection artifacts/tomris-preview-2025/selection.json --controls tomris-preview-s0-lr0.001 --splits artifacts/tomris-scope-2025/splits.csv --out artifacts/tomris-final-2025
 ```
 
 CPU works on the AMD processor. CUDA uses the separate official environment
@@ -59,11 +66,17 @@ CPU works on the AMD processor. CUDA uses the separate official environment
 modules in the standalone package require the `training` extra. See the
 [historical setup guide](legacy-model-method.md) for environment details.
 
-Atomic `last.pt` saves weights, optimizer, stopping state and CPU/CUDA RNG state.
+Atomic `last.pt` saves weights, optimizer, stopping state and CPU/CUDA RNG state,
+including an initial epoch-zero state and a recoverable copy of the selected model.
+It is the epoch commit: resume restores `best.pt`/history after an interrupted publish.
 Resume requires unchanged plan/inputs/device. OS locks protect independent `--only`
-workers; `select` rejects missing/inconsistent results. Final comparison requires
-completed summaries, locks weights and freezes hashes/identical test IDs before
-decoding. Final directories are never overwritten; failed finals retain their ledger.
+workers and validation selection. `select` and final comparison verify summaries
+against checkpoints, stopping state, history and train/validation ID digests. New
+summaries pin the selected checkpoint hash; completed resume preserves that file.
+`compare --selection` checks the frozen validation winners under worker locks;
+`--controls` adds only registered matched controls. The ledger pins that selection,
+checkpoints and identical test IDs before decoding. Final directories are never
+overwritten; failed finals retain their ledger. Original format-1 experiments remain readable.
 
 Exact resume was verified on CPU and CUDA Tomris (synthetic test, maximum weight
 difference zero). Multi-layer CUDA GRU with nonzero internal dropout cannot replay
@@ -96,13 +109,16 @@ raw typing arrays are not acquired/trained. Both date types, CC0 license, source
 size and SHA-256 are explicit. Its task/head/schema needs a separate typing benchmark.
 
 [Anarthric speech released in 2026](https://datadryad.org/dataset/doi:10.5061/dryad.vq83bk481)
-lists 2024 sessions and is excluded. The
-[May-2026 voice update](https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f)
-does not verify eligible 2026 acquisition dates in its README. The
+is eligible by publication year despite its 2024 recordings. Its T17 MATLAB/block schema
+needs separate feature/target conversion and a benchmark before use with the current T15 loader.
+The [May-2026 voice update](https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f)
+adds T15 neural MATLAB data with speech timing and LPCNet targets; it also qualifies by
+release year but needs a target/preprocessing adapter. The
 [June-2026 cursor update](https://datadryad.org/dataset/doi:10.5061/dryad.prr4xgxzq)
-is a different task. This search verified no compatible open 2026-recorded speech set.
+has a different primary task. These sources are catalogued in the
+[2026 release review](../datasets/related-2026/README.md); they were not trained in these results.
 
-[Earlier experiments](experiment-results.md) are outside the new date restriction.
+[Earlier experiments](experiment-results.md) use different subsets of the same eligible release.
 Some official-val trials were scored earlier, so this benchmark is not claimed to be
 untouched across the entire project history. New weights/normalization and parameter
 selection use only the declared 2025 scope and validation.

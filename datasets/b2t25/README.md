@@ -1,9 +1,15 @@
 # Brain-to-Text '25 (T15) team dataset
 
-**Current approved model experiments use recording dates 2025-01-01 or later.**
+**The instructor's rule is dataset publication/release year: at least 2025, preferably 2026.**
+The neural files used here were first added to the Dryad version dated **2025-07-03**.
+The parent study and earlier supplementary files were published in 2024; their date is
+distinct from the 2025 neural release. All 45 neural sessions are eligible under this rule.
+
+**The completed pilot uses recording dates 2025-01-01 or later by experiment design.**
 Storage retains the original 45-session dataset, while the model pipeline accesses
 only six 2025 sessions. A separate block-stratified scope preserves these files and
-the original splits. See [Tomris-Preview methodology](../../docs/model-method.md) and
+the original splits. This subset is not required by the publication-year rule.
+See [Tomris-Preview methodology](../../docs/model-method.md) and
 [measured 2025-only results](../../docs/tomris-2025-results.md).
 
 This folder is the team's single entry point to the data. It holds everything needed to
@@ -472,11 +478,15 @@ The raw Dryad download goes in `brain-to-text-25/`, which is git-ignored.
 ## Supplementary: real-world use and online decoding
 
 `supplementary/` holds CSV conversions of two more files from the same Dryad record.
-The pickles were checked against Dryad's SHA-256 digests. They were opened with
-`supplementary.safe_load_pickle`, which refuses executable content. Regenerate them with:
+The pickles were checked against Dryad's SHA-256 digests, now pinned in
+[`supplementary-source.json`](supplementary-source.json). Download the two `.pkl`
+files from the [publisher page](https://datadryad.org/dataset/doi:10.5061/dryad.dncjsxm85)
+into `brain-to-text-25/`. The command below checks both sizes and SHA-256 values
+before loading or writing any output. `supplementary.safe_load_pickle` restricts
+reconstruction to its builtin/NumPy allowlist. Regenerate the tables with:
 
 ```sh
-uv run python -m paralysis_pipeline.supplementary --source brain-to-text-25 --out datasets/b2t25/supplementary
+uv run python -m paralysis_pipeline.supplementary --source brain-to-text-25 --out artifacts/supplementary-verified --manifest datasets/b2t25/supplementary-source.json
 ```
 
 | File | Rows | Content |

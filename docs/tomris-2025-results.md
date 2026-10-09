@@ -54,7 +54,7 @@ Fixed test ID SHA-256: `fa6703ff6e0969c20af79df8ad726682b48b310fc8a4669a6369737a
 
 Local evidence is retained under `artifacts/tomris-preview-2025-20261009/`, `artifacts/tomris-final-2025-20261009/` and `artifacts/tomris-final-summary.json`. Each checkpoint was decoded once. JSONL outputs carry trial_id for joins to Davut metadata. Weights and generated predictions remain git-ignored.
 
-Some official-val trials were scored in the historical, disallowed-scope pilot. Thus this is not an untouched hold-out across the whole project history. New weights and preprocessing use only the declared 2025 scope; parameter selection uses validation only. Small training data, one participant, five test sessions, a fixed budget and provided 80 ms int8 features limit the findings. No WER, clinical benefit or state-of-the-art result is claimed.
+Some official-val trials were scored in an earlier pilot with a different recording subset. Thus this is not an untouched hold-out across the whole project history. New weights and preprocessing use only the declared 2025 scope; parameter selection uses validation only. Small training data, one participant, five test sessions, a fixed budget and provided 80 ms int8 features limit the findings. No WER, clinical benefit or state-of-the-art result is claimed. The instructor's minimum dataset publication year is 2025; the six-session restriction is this pilot's design.
 
 Related 2026-release typing metadata is registered separately; its 2025 acquisition dates satisfy the date rule, but raw typing arrays are not acquired/trained. No verified compatible 2026-recorded speech data was included.
 

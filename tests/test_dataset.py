@@ -163,6 +163,46 @@ def test_index_rejects_duplicate_trials_and_incomplete_splits(built: Path, tmp_p
         CompactDataset(built / "full", partial)
 
 
+def test_split_reader_rejects_duplicate_rows_and_invalid_partitions(built, tmp_path):
+    rows = (built / "splits/splits.csv").read_text().splitlines()
+    duplicate = tmp_path / "duplicate.csv"
+    # The conflicting last row used to silently replace the genuine assignment.
+    fields = rows[1].split(",")
+    fields[1] = "test"
+    duplicate.write_text("\n".join([*rows, ",".join(fields)]) + "\n")
+    with pytest.raises(ValueError, match="duplicate"):
+        CompactDataset(built / "full", duplicate)
+    malformed = tmp_path / "malformed.csv"
+    malformed.write_text("\n".join(rows).replace(",train,", ",trian,", 1) + "\n")
+    with pytest.raises(ValueError, match="partition"):
+        CompactDataset(built / "full", malformed)
+    malformed.write_text("trial_id,split_standard\n")
+    with pytest.raises(ValueError, match="columns"):
+        CompactDataset(built / "full", malformed)
+
+
+def test_unknown_partition_is_an_error(dataset):
+    with pytest.raises(ValueError, match="partition"):
+        dataset.ids("trian")
+
+
+@pytest.mark.parametrize("kind", ["shape", "dtype", "source", "labels"])
+def test_lazy_index_validates_schema_without_loading_arrays(built, kind, array_reads):
+    with h5py.File(built / "full/t15.2023.08.13.h5", "r+") as file:
+        group = file["t15.2023.08.13_b01_t000"]
+        if kind in ("shape", "dtype"):
+            del group["features"]
+            shape, dtype = ((10,), np.int8) if kind == "shape" else ((10, 512), np.float32)
+            group.create_dataset("features", shape=shape, dtype=dtype)
+        elif kind == "source":
+            group.attrs["source_split"] = "unknown"
+        else:
+            del group["phonemes"]
+    with pytest.raises(data.DataValidationError):
+        CompactDataset(built / "full")
+    assert array_reads == []
+
+
 def test_unlabelled_trials_may_be_absent_from_splits(raw_root: Path, tmp_path: Path) -> None:
     trials = data.read_raw_file(raw_root / "t15.2023.08.13" / "data_test.hdf5")
     data.write_compact_session(trials, tmp_path / "c" / "t15.2023.08.13.h5", bin_factor=4, scale=10)

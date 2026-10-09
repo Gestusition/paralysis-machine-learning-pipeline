@@ -1,0 +1,51 @@
+{
+  "review_date": "2026-10-09",
+  "eligibility_basis": "dataset publication or relevant neural release year",
+  "minimum_publication_year": 2025,
+  "preferred_publication_year": 2026,
+  "used_for_current_training": false,
+  "candidates": [
+    {
+      "dataset_doi": "10.5061/dryad.vq83bk481",
+      "title": "Decoding intended speech with an intracortical brain-computer interface in a person with longstanding anarthria and locked-in syndrome",
+      "source": "https://datadryad.org/dataset/doi:10.5061/dryad.vq83bk481",
+      "publication_date": "2026-03-04",
+      "version_id": 429753,
+      "license": "CC0-1.0",
+      "participant": "T17",
+      "recording_year": 2024,
+      "meets_publication_requirement": true,
+      "format": "MATLAB blocks; 10 ms threshold-crossing/spike-power bins; sentence cues",
+      "integration_status": "source verified; requires separate T17 schema/target adapter and benchmark",
+      "neural_arrays_acquired": false,
+      "asset": {
+        "file": "Data.zip",
+        "file_id": 4642553,
+        "size": 18980792779,
+        "sha256": "dc773b7b74c8d5053580628d94332f19897ebff24c262aae9572470d1a64efc9",
+        "metadata_url": "https://datadryad.org/api/v2/files/4642553"
+      }
+    },
+    {
+      "dataset_doi": "10.5061/dryad.2280gb64f",
+      "title": "An instantaneous voice synthesis neuroprosthesis",
+      "source": "https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f",
+      "initial_publication_date": "2025-05-14",
+      "neural_release_date": "2026-05-08",
+      "version_id": 441124,
+      "license": "CC0-1.0",
+      "participant": "T15",
+      "meets_publication_requirement": true,
+      "format": "neural_data.mat with cues; speech_indices.mat; aligned LPCNet target features",
+      "integration_status": "source verified; requires a distinct preprocessing/target adapter and benchmark",
+      "neural_arrays_acquired": false,
+      "asset": {
+        "file": "t15_neural_data.zip",
+        "file_id": 4750565,
+        "size": 26158469306,
+        "sha256": "26e40f7aa693345a181ad175d9f0b3dbadadc45a82a9461711da2fdc0e1292dc",
+        "metadata_url": "https://datadryad.org/api/v2/files/4750565"
+      }
+    }
+  ]
+}

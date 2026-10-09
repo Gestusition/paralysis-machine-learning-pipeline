@@ -101,6 +101,17 @@ def save_checkpoint(path: Path, payload: dict) -> None:
     temporary.replace(path)
 
 
+def same_checkpoint(first: dict, second: dict) -> bool:
+    """Compare a published selection with its recoverable copy without rewriting it."""
+    if {k: v for k, v in first.items() if k != "weights"} != {
+        k: v for k, v in second.items() if k != "weights"
+    }:
+        return False
+    return first["weights"].keys() == second["weights"].keys() and all(
+        torch.equal(value, second["weights"][name]) for name, value in first["weights"].items()
+    )
+
+
 def load_checkpoint(path: Path | str, device: str = "cpu") -> tuple:
     payload = torch.load(path, map_location="cpu", weights_only=True)
     if payload["format_version"] != 1:
@@ -172,6 +183,57 @@ def train(
         torch.set_rng_state(state["torch_rng"])
         if config.device == "cuda":
             torch.cuda.set_rng_state_all(state["cuda_rng"])
+    best_payload = state.get("best_checkpoint") if resume else None
+    if resume and history and best_payload is None:
+        # Preserve compatibility with the original format-1 experiment checkpoints.
+        best_payload = torch.load(out / "best.pt", map_location="cpu", weights_only=True)
+
+    def payload_at(epoch: int, metrics: dict) -> dict:
+        return {
+            "format_version": 1,
+            "model_config": asdict(model_config),
+            "model_name": model_config.display_name,
+            "train_config": asdict(config),
+            "epoch": epoch,
+            "val_metrics": metrics,
+            "vocabulary": vocabulary.to_json(),
+            "standardizer": scaler.to_json(),
+            "weights": {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
+            "train_ids": train_ids,
+            "val_ids": val_ids,
+            "provenance": provenance,
+        }
+
+    def commit_state(payload: dict) -> None:
+        # last.pt is the sole epoch commit: it can reconstruct best.pt/history.json
+        # if a process dies between the individual atomic file replacements.
+        save_checkpoint(
+            out / "last.pt",
+            payload
+            | {
+                "optimizer": optimizer.state_dict(),
+                "history": history,
+                "best": best,
+                "best_loss": best_loss,
+                "stale": stale,
+                "best_checkpoint": best_payload,
+                "torch_rng": torch.get_rng_state(),
+                "cuda_rng": torch.cuda.get_rng_state_all() if config.device == "cuda" else [],
+            },
+        )
+
+    if not resume:
+        # An interruption during the very first epoch must also be resumable.
+        commit_state(payload_at(0, {}))
+    elif best_payload is not None and "best_checkpoint" in state:
+        # Republish only after configuration/provenance validation above.
+        published = (
+            torch.load(out / "best.pt", map_location="cpu", weights_only=True)
+            if (out / "best.pt").exists()
+            else None
+        )
+        if published is None or not same_checkpoint(published, best_payload):
+            save_checkpoint(out / "best.pt", best_payload)
     started = time.monotonic()
     elapsed_before = history[-1]["elapsed_s"] if history else 0
     for epoch in range(len(history) + 1, config.epochs + 1):
@@ -214,42 +276,24 @@ def train(
         history.append(row)
         print(json.dumps(row), flush=True)
         # PER ties are broken using training loss, never held-out test information.
-        payload = {
-            "format_version": 1,
-            "model_config": asdict(model_config),
-            "model_name": model_config.display_name,
-            "train_config": asdict(config),
-            "epoch": epoch,
-            "val_metrics": metrics,
-            "vocabulary": vocabulary.to_json(),
-            "standardizer": scaler.to_json(),
-            "weights": {k: v.detach().cpu() for k, v in model.state_dict().items()},
-            "train_ids": train_ids,
-            "val_ids": val_ids,
-            "provenance": provenance,
-        }
-        if (metrics["per"], total / n) < (best, best_loss):
+        payload = payload_at(epoch, metrics)
+        improved = (metrics["per"], total / n) < (best, best_loss)
+        if improved:
             best, best_loss, stale = metrics["per"], total / n, 0
-            save_checkpoint(out / "best.pt", payload)
+            best_payload = payload
         else:
             stale += 1
+        commit_state(payload)
+        if improved:
+            save_checkpoint(out / "best.pt", best_payload)
         (out / "history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
-        save_checkpoint(
-            out / "last.pt",
-            payload
-            | {
-                "optimizer": optimizer.state_dict(),
-                "history": history,
-                "best": best,
-                "best_loss": best_loss,
-                "stale": stale,
-                "torch_rng": torch.get_rng_state(),
-                "cuda_rng": torch.cuda.get_rng_state_all() if config.device == "cuda" else [],
-            },
-        )
         if stale >= config.patience:
             break
     _, _, _, selected = load_checkpoint(out / "best.pt")
+    # history.json is a derived view, including when resume takes no further steps.
+    (out / "history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+    with (out / "best.pt").open("rb") as file:
+        checkpoint_digest = hashlib.file_digest(file, "sha256").hexdigest()
     summary = {
         "model_config": asdict(model_config),
         "model_name": model_config.display_name,
@@ -258,6 +302,7 @@ def train(
         "val_per": best,
         "epochs_run": len(history),
         "parameters": sum(p.numel() for p in model.parameters()),
+        "checkpoint_sha256": checkpoint_digest,
         "train_ids_sha256": ids_digest(train_ids),
         "val_ids_sha256": ids_digest(val_ids),
         "provenance": provenance,
@@ -268,5 +313,7 @@ def train(
             "deterministic_algorithms": True,
         },
     }
-    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    temporary = out / "summary.json.tmp"
+    temporary.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(out / "summary.json")
     return summary

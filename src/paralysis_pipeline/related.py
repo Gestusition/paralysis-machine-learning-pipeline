@@ -10,14 +10,21 @@ from pathlib import Path
 
 def load_catalog(path: Path) -> dict:
     catalog = json.loads(path.read_text(encoding="utf-8"))
-    cutoff = date.fromisoformat(catalog["recording_min_date"])
+    minimum_year = catalog.get("publication_min_year")
+    if (
+        minimum_year is not None
+        and date.fromisoformat(catalog["publication_date"]).year < minimum_year
+    ):
+        raise ValueError("related dataset violates publication-year policy")
+    minimum_date = catalog.get("recording_min_date")
+    cutoff = date.fromisoformat(minimum_date) if minimum_date is not None else None
     rows = []
     with (path.parent / catalog["sessions_csv"]).open(newline="", encoding="utf-8") as file:
         for row in csv.DictReader(file):
             recording = date.fromisoformat(row["recording_date"])
             session_date = date.fromisoformat(row["session"].split(".", 1)[1].replace(".", "-"))
-            if recording < cutoff or recording != session_date:
-                raise ValueError("related session violates acquisition-date policy")
+            if (cutoff is not None and recording < cutoff) or recording != session_date:
+                raise ValueError("related session violates declared recording scope")
             row["n_trials"] = int(row["n_trials"])
             if row["n_trials"] < 1:
                 raise ValueError("related session needs positive trial count")

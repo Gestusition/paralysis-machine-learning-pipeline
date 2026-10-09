@@ -24,7 +24,7 @@ def test_curated_2026_release_uses_2025_recordings():
     assert catalog["neural_arrays_acquired"] is False
 
 
-def test_reject_old_recordings_even_when_release_is_2026(tmp_path):
+def test_explicit_recording_subset_guard_and_schema_validation(tmp_path):
     path = tmp_path / "manifest.json"
     path.write_text(
         json.dumps(
@@ -45,6 +45,24 @@ def test_reject_old_recordings_even_when_release_is_2026(tmp_path):
         rows.write_text("session,recording_date,n_trials\n" + content)
         with pytest.raises(ValueError):
             load_catalog(path)
+
+
+def test_publication_year_allows_older_recordings_and_rejects_older_releases(tmp_path):
+    path = tmp_path / "manifest.json"
+    catalog = {
+        "publication_date": "2026-03-04",
+        "publication_min_year": 2025,
+        "sessions_csv": "sessions.csv",
+    }
+    path.write_text(json.dumps(catalog))
+    (tmp_path / "sessions.csv").write_text(
+        "session,recording_date,n_trials\nt17.2024.03.26,2024-03-26,200\n"
+    )
+    assert load_catalog(path)["n_trials"] == 200
+    catalog["publication_date"] = "2024-03-04"
+    path.write_text(json.dumps(catalog))
+    with pytest.raises(ValueError, match="publication-year"):
+        load_catalog(path)
 
 
 def test_archive_verification_and_cli(tmp_path, capsys):

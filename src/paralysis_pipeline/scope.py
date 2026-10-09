@@ -20,8 +20,6 @@ def build_scope(
     val_fraction: float = 0.15,
 ) -> dict:
     cutoff = date.fromisoformat(minimum)
-    if cutoff.year < 2025:
-        raise ValueError("approved scopes require recordings from 2025 or later")
     with metadata.open(newline="", encoding="utf-8") as file:
         rows = list(csv.DictReader(file))
     refs = []

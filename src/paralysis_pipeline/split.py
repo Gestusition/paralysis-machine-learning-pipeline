@@ -97,7 +97,8 @@ def choose_val_blocks(
 def _exclude_overlaps(
     refs: Sequence[TrialRef], assignment: dict[str, str], held_out: str, against: Iterable[str]
 ) -> None:
-    seen = {normalize_sentence(r.sentence) for r in refs if assignment[r.trial_id] in set(against)}
+    against = set(against)
+    seen = {normalize_sentence(r.sentence) for r in refs if assignment[r.trial_id] in against}
     for r in refs:
         if assignment[r.trial_id] == held_out and normalize_sentence(r.sentence) in seen:
             assignment[r.trial_id] = "excluded"
@@ -175,6 +176,7 @@ def check_no_leakage(refs: Sequence[TrialRef], assignment: dict[str, str], proto
     """
     if protocol not in INDEPENDENT_PAIRS:
         raise ValueError(f"unknown protocol {protocol!r}")
+    _check_unique(refs)
     by_id = {r.trial_id: r for r in refs}
     unknown = set(assignment) - set(by_id)
     missing = set(by_id) - set(assignment)

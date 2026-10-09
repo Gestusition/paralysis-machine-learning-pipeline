@@ -7,7 +7,7 @@
   "license": "CC0-1.0",
   "dryad_version": 418648,
   "sessions_csv": "typing-sessions.csv",
-  "recording_min_date": "2025-01-01",
+  "publication_min_year": 2025,
   "integration": "related session metadata; separate typing task",
   "neural_arrays_acquired": false,
   "used_for_tomris_training": false,

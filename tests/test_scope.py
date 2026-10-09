@@ -82,7 +82,7 @@ def test_recording_policy_rejects_dates_not_release_years(experiment):
 def test_scope_validation_and_cli(experiment, tmp_path, capsys):
     _, plan = experiment
     meta = Path(plan["metadata"])
-    for minimum in ("2024-01-01", "2026-01-01"):
+    for minimum in ("not-a-date", "2026-01-01"):
         with pytest.raises(ValueError):
             build_scope(meta, tmp_path / "bad", minimum)
     main(["--metadata", str(meta), "--out", str(tmp_path / "good")])
@@ -92,3 +92,11 @@ def test_scope_validation_and_cli(experiment, tmp_path, capsys):
     meta.write_text(meta.read_text().replace("2023-08-13", "2025-08-13"))
     with pytest.raises(ValueError, match="differs"):
         build_scope(meta, tmp_path / "bad")
+
+
+def test_recording_subset_is_optional_experiment_design_not_release_eligibility(
+    experiment, tmp_path
+):
+    _, plan = experiment
+    report = build_scope(Path(plan["metadata"]), tmp_path / "older", minimum="2024-01-01")
+    assert report["sessions"] == ["t15.2024.03.08", "t15.2025.03.14"]

@@ -33,6 +33,22 @@ def test_greedy_collapse_order_and_lengths():
     assert greedy_decode(logits, torch.tensor([6, 3])) == [[1, 1, 2], [2]]
 
 
+def test_decoding_rejects_nonfinite_logits_and_invalid_lengths():
+    logits = torch.zeros(1, 4, 41)
+    invalid = logits.clone()
+    invalid[0, 0, 1] = float("nan")
+    with pytest.raises(ValueError, match="finite"):
+        greedy_decode(invalid, torch.tensor([4]))
+    for lengths in (
+        torch.tensor([-1]),
+        torch.tensor([5]),
+        torch.tensor([2, 3]),
+        torch.tensor([2.5]),
+    ):
+        with pytest.raises(ValueError, match="length"):
+            greedy_decode(logits, lengths)
+
+
 def test_corpus_per_not_average_trial_per_and_reporting(tmp_path):
     records = [
         {"trial_id": "a", "n_reference": 1, **edit_counts([1], [])},
@@ -70,5 +86,7 @@ def test_paired_bootstrap_alignment_cluster_and_reproducibility():
         paired_session_bootstrap(first, second[:-1])
     with pytest.raises(ValueError, match="references"):
         paired_session_bootstrap(first, [second[0] | {"reference": [2, 1]}, *second[1:]])
+    with pytest.raises(ValueError, match="references"):
+        paired_session_bootstrap(first, [second[0] | {"n_reference": 3}, *second[1:]])
     with pytest.raises(ValueError, match="positive"):
         paired_session_bootstrap(first, second, resamples=0)

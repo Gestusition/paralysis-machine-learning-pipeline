@@ -119,7 +119,7 @@ environment intact:
 
 ```sh
 uv venv artifacts/.venv-gpu --python 3.14
-uv pip install --python artifacts/.venv-gpu/Scripts/python.exe --index-strategy unsafe-best-match --index https://download.pytorch.org/whl/cu128 torch==2.10.0+cu128 numpy h5py
+uv pip install --python artifacts/.venv-gpu/Scripts/python.exe --index-strategy unsafe-best-match --index https://download.pytorch.org/whl/cu128 torch==2.10.0+cu128 numpy h5py "filelock>=4,<5"
 uv pip install --python artifacts/.venv-gpu/Scripts/python.exe --no-deps -e .
 artifacts/.venv-gpu/Scripts/python.exe -m paralysis_pipeline.pipeline train --config experiments/standard.json --out artifacts/standard --device cuda
 ```

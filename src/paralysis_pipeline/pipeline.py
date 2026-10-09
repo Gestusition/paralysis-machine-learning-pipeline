@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 
 import h5py
+import torch
 from filelock import FileLock
 
 from paralysis_pipeline.data import session_date
@@ -27,6 +28,7 @@ from paralysis_pipeline.train import (
     TrainConfig,
     ids_digest,
     load_checkpoint,
+    same_checkpoint,
     seed_everything,
     train,
 )
@@ -59,6 +61,17 @@ def recording_sessions(plan: dict) -> list[str] | None:
     if not chosen:
         raise ValueError("no sessions meet recording_min_date")
     return chosen
+
+
+def run_names(plan: dict) -> list[str]:
+    names = [r["name"] for r in plan["runs"]]
+    if (
+        not names
+        or len(set(names)) != len(names)
+        or any(not n or Path(n).name != n or n in (".", "..") for n in names)
+    ):
+        raise ValueError("run names must be unique single directory names")
+    return names
 
 
 def validate_experiment(
@@ -104,6 +117,10 @@ def validate_experiment(
             f"labelled dataset trials differ from metadata: {len(missing_ids)} missing, "
             f"{len(extra_ids)} extra"
         )
+    for partition in set(assignments.values()):
+        expected = {tid for tid in indexed if assignments.get(tid) == partition}
+        if set(dataset.ids(partition, protocol)) != expected:
+            raise ValueError("split table changed after dataset indexing")
     for tid in indexed_labelled:
         info, ref = dataset.info(tid), by_id[tid]
         if (info.session, info.block, info.source_split) != (
@@ -166,13 +183,7 @@ def train_plan(
     scoped_sessions = recording_sessions(plan)
     protocol = plan.get("protocol", "standard")
     runs = plan["runs"]
-    names = [r["name"] for r in runs]
-    if (
-        not names
-        or len(set(names)) != len(names)
-        or any(not n or Path(n).name != n or n in (".", "..") for n in names)
-    ):
-        raise ValueError("run names must be unique single directory names")
+    names = run_names(plan)
     if only is not None:
         if not resume or not only or len(set(only)) != len(only) or not set(only) <= set(names):
             raise ValueError("worker selection requires --resume and unique registered run names")
@@ -243,13 +254,79 @@ def select_plan(config_path: Path, out: Path) -> dict:
     plan = json.loads(config_path.read_text(encoding="utf-8"))
     if json.loads((out / "plan.json").read_text(encoding="utf-8")) != plan:
         raise ValueError("selection plan differs from saved experiment")
+    names = run_names(plan)
+    with ExitStack() as stack:
+        for name in sorted(names):
+            stack.enter_context(FileLock(str(out / f".{name}.training.lock"), timeout=0))
+        result = _select_completed(plan, out)
+        temporary = out / "selection.json.tmp"
+        temporary.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(out / "selection.json")
+        return result
+
+
+def completed_run(run: Path, device: str = "cpu") -> tuple[tuple, dict]:
+    """Validate completion against durable stopping state before selection/test access.
+
+    Callers must hold the worker lock. Original format-1 results remain readable;
+    new results also pin the SHA-256 of the selected checkpoint in their summary.
+    """
+    summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
+    checkpoint = load_checkpoint(run / "best.pt", device)
+    model, _, _, selected = checkpoint
+    last = torch.load(run / "last.pt", map_location="cpu", weights_only=True)
+    history = last["history"]
+    if not history:
+        raise ValueError("run summary/checkpoint has no completed epoch")
+    best_row = min(history, key=lambda r: (r["val_per"], r["train_loss"]))
+    identical = (
+        "model_config",
+        "train_config",
+        "provenance",
+        "vocabulary",
+        "standardizer",
+        "train_ids",
+        "val_ids",
+    )
+    if (
+        any(selected[k] != last[k] for k in identical)
+        or summary["model_config"] != selected["model_config"]
+        or summary["train_config"] != selected["train_config"]
+        or summary["provenance"] != selected["provenance"]
+        or summary["train_ids_sha256"] != ids_digest(selected["train_ids"])
+        or summary["val_ids_sha256"] != ids_digest(selected["val_ids"])
+        or summary["best_epoch"] != selected["epoch"]
+        or selected["epoch"] != best_row["epoch"]
+        or summary["val_per"] != selected["val_metrics"]["per"]
+        or summary["val_per"] != best_row["val_per"]
+        or last["best"] != summary["val_per"]
+        or last["best_loss"] != best_row["train_loss"]
+        or summary["epochs_run"] != len(history)
+        or last["epoch"] != len(history)
+        or [r["epoch"] for r in history] != list(range(1, len(history) + 1))
+        or summary["parameters"] != sum(p.numel() for p in model.parameters())
+        or (
+            last.get("best_checkpoint") is not None
+            and not same_checkpoint(selected, last["best_checkpoint"])
+        )
+        or (
+            len(history) < last["train_config"]["epochs"]
+            and last["stale"] < last["train_config"]["patience"]
+        )
+        or (
+            "checkpoint_sha256" in summary
+            and summary["checkpoint_sha256"] != file_digest(run / "best.pt")
+        )
+    ):
+        raise ValueError("run summary/checkpoint differs from completed training state")
+    return checkpoint, summary
+
+
+def _select_completed(plan: dict, out: Path) -> dict:
     summaries, families, membership = {}, {}, None
     for run in plan["runs"]:
         name = run["name"]
-        if Path(name).name != name or name in (".", ".."):
-            raise ValueError("invalid registered run name")
-        summary = json.loads((out / name / "summary.json").read_text(encoding="utf-8"))
-        _, _, _, checkpoint = load_checkpoint(out / name / "best.pt")
+        (_, _, _, checkpoint), summary = completed_run(out / name)
         expected = asdict(TrainConfig(**run.get("training", {})))
         actual = summary["train_config"].copy()
         expected.pop("device")
@@ -275,11 +352,7 @@ def select_plan(config_path: Path, out: Path) -> dict:
         current = families.get(family)
         if current is None or summary["val_per"] < summaries[current]["val_per"]:
             families[family] = name
-    result = {"selected": families, "runs": summaries, "selection_metric": "validation corpus PER"}
-    temporary = out / "selection.json.tmp"
-    temporary.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(out / "selection.json")
-    return result
+    return {"selected": families, "runs": summaries, "selection_metric": "validation corpus PER"}
 
 
 def compare(
@@ -291,21 +364,48 @@ def compare(
     device: str = "cpu",
     batch_size: int = 16,
     sessions: list[str] | None = None,
+    *,
+    selection: Path | None = None,
+    controls: list[str] | None = None,
 ) -> dict:
     """Freeze checkpoints/IDs before the first test feature read; never overwrite a final.
 
     The on-disk ledger prevents accidental reruns in the same output. It cannot prevent
     intentional reuse of test data in a different directory; research discipline still applies.
     """
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    lock_runs = runs
+    if selection is not None:
+        if runs:
+            raise ValueError("supply either explicit runs or a frozen selection")
+        root = selection.parent
+        saved = json.loads(selection.read_text(encoding="utf-8"))
+        plan = json.loads((root / "plan.json").read_text(encoding="utf-8"))
+        registered = set(run_names(plan))
+        chosen = list(saved["selected"].values())
+        controls = controls or []
+        if (
+            not chosen
+            or not set(chosen) <= registered
+            or not set(controls) <= registered
+            or len(set(controls)) != len(controls)
+        ):
+            raise ValueError("selection and controls must name registered runs")
+        runs = [root / n for n in dict.fromkeys([*chosen, *controls])]
+        lock_runs = [root / n for n in sorted(registered)]
+    elif controls is not None:
+        raise ValueError("controls require a frozen selection")
     if not runs or len({r.name for r in runs}) != len(runs):
         raise ValueError("comparison needs uniquely named runs")
     seed_everything(TrainConfig(device=device))
     with ExitStack() as stack:
-        for run in runs:
+        for run in lock_runs:
             stack.enter_context(FileLock(str(run.parent / f".{run.name}.training.lock"), timeout=0))
-            # A best.pt can exist during tuning. Only completed runs may enter a final.
-            json.loads((run / "summary.json").read_text(encoding="utf-8"))
-        checkpoints = [load_checkpoint(r / "best.pt", device) for r in runs]
+        if selection is not None and _select_completed(plan, root) != saved:
+            raise ValueError("frozen selection differs from completed validation results")
+        # A best.pt can exist during tuning. Only validated completed runs enter a final.
+        checkpoints = [completed_run(r, device)[0] for r in runs]
         protocol = checkpoints[0][3]["provenance"]["protocol"]
         datasets, provenances = [], []
         for _, _, _, payload in checkpoints:
@@ -343,6 +443,9 @@ def compare(
             "protocol": protocol,
             "checkpoints": {r.name: file_digest(r / "best.pt") for r in runs},
         }
+        if selection is not None:
+            ledger["selection_sha256"] = file_digest(selection)
+            ledger["controls"] = controls
         out.mkdir(parents=True, exist_ok=False)
         ledger_path = out / "comparison.json"
         ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
@@ -396,7 +499,10 @@ def main(argv: list[str] | None = None) -> None:
     selection.add_argument("--config", type=Path, required=True)
     selection.add_argument("--out", type=Path, required=True)
     testing = commands.add_parser("compare", help="freeze a final, paired test comparison")
-    testing.add_argument("--runs", type=Path, nargs="+", required=True)
+    source = testing.add_mutually_exclusive_group(required=True)
+    source.add_argument("--runs", type=Path, nargs="+")
+    source.add_argument("--selection", type=Path, help="frozen validation selection.json")
+    testing.add_argument("--controls", nargs="+", help="additional registered matched controls")
     testing.add_argument("--data", type=Path, default=Path("datasets/b2t25/full"))
     testing.add_argument("--splits", type=Path, default=Path("datasets/b2t25/splits/splits.csv"))
     testing.add_argument(
@@ -413,7 +519,7 @@ def main(argv: list[str] | None = None) -> None:
         result = select_plan(args.config, args.out)
     else:
         result = compare(
-            args.runs,
+            args.runs or [],
             args.data,
             args.splits,
             args.metadata,
@@ -421,6 +527,8 @@ def main(argv: list[str] | None = None) -> None:
             args.device,
             args.batch_size,
             args.sessions,
+            selection=args.selection,
+            controls=args.controls,
         )
     print(json.dumps(result, indent=2))
 

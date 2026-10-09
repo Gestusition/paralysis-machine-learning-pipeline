@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from paralysis_pipeline.data import N_CLASSES
 from paralysis_pipeline.dataset import CompactDataset
 from paralysis_pipeline.model import PhonemeDecoder
 from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary, make_batch
@@ -35,6 +36,17 @@ def edit_counts(reference: Sequence[int], hypothesis: Sequence[int]) -> dict[str
 
 
 def greedy_decode(logits: Tensor, lengths: Tensor) -> list[list[int]]:
+    if logits.ndim != 3 or logits.shape[-1] != N_CLASSES:
+        raise ValueError("logits must have shape (batch, time, 41)")
+    if (
+        lengths.shape != (logits.shape[0],)
+        or lengths.dtype not in (torch.int32, torch.int64)
+        or torch.any(lengths < 1)
+        or torch.any(lengths > logits.shape[1])
+    ):
+        raise ValueError("decoding lengths must be integers within the padded time dimension")
+    if not torch.isfinite(logits).all():
+        raise ValueError("decoding requires finite logits")
     paths = logits.argmax(-1).cpu().tolist()
     results = []
     for path, length in zip(paths, lengths.cpu().tolist(), strict=True):
@@ -88,7 +100,11 @@ def paired_session_bootstrap(
     groups = {}
     for tid, record in first.items():
         other = second[tid]
-        if (record["reference"], record["session"]) != (other["reference"], other["session"]):
+        if (
+            (record["reference"], record["session"]) != (other["reference"], other["session"])
+            or record["n_reference"] != len(record["reference"])
+            or other["n_reference"] != len(other["reference"])
+        ):
             raise ValueError("paired comparison references/sessions differ")
         group = groups.setdefault(record["session"], np.zeros(3, dtype=np.int64))
         group += [record["errors"], other["errors"], record["n_reference"]]

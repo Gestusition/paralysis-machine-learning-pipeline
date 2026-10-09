@@ -1,6 +1,7 @@
 # Verified experiment evidence
 
-> Historical experiments outside the current 2025+ recording-date requirement.
+> Historical experiments using different subsets of the eligible 2025 neural release.
+> The instructor's year rule concerns dataset publication, not the recording dates.
 > Current methodology: [Tomris-Preview guide](model-method.md).
 
 Experiments started on 2026-10-08 on Windows, Python 3.14.6, NumPy 2.5.3,
