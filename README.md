@@ -111,7 +111,8 @@ our `train`/`val`, then evaluating every model once on the same `test` trial IDs
 experiments in Kıraç's scope:
 
 - [x] Complete the three-seed GRU/Tomris comparison on the current 2025 scope.
-- [ ] Complete float20/int8_20/int8_80 comparison on the same scope.
+- [x] Complete float20/int8_20/int8_80 comparison on the same scope.
+  [Measured outcomes and limitations](docs/tomris-2025-results.md).
   [Earlier pilot results](docs/experiment-results.md) remain historical evidence outside
   the new acquisition-date restriction.
 

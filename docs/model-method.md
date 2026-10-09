@@ -87,7 +87,7 @@ not a convergence-matched or population-level preservation claim.
 
 ```sh
 uv run --frozen python -m paralysis_pipeline.pipeline train --config experiments/compaction-2025.json --out artifacts/compaction-2025
-uv run --frozen python -m paralysis_pipeline.pipeline compare --runs artifacts/compaction-2025/float20 artifacts/compaction-2025/int8_20 artifacts/compaction-2025/int8_80 --data brain-to-text-25/raw --out artifacts/compaction-2025-final
+uv run --frozen python -m paralysis_pipeline.pipeline compare --runs artifacts/compaction-2025/float20 artifacts/compaction-2025/int8_20 artifacts/compaction-2025/int8_80 --data brain-to-text-25/raw --splits artifacts/tomris-scope-2025/splits.csv --out artifacts/compaction-2025-final
 ```
 
 The [2026 typing registry](../datasets/related-2026/README.md) has four verified 2025

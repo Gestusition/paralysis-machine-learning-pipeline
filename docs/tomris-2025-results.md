@@ -57,3 +57,25 @@ Local evidence is retained under `artifacts/tomris-preview-2025-20261009/`, `art
 Some official-val trials were scored in the historical, disallowed-scope pilot. Thus this is not an untouched hold-out across the whole project history. New weights and preprocessing use only the declared 2025 scope; parameter selection uses validation only. Small training data, one participant, five test sessions, a fixed budget and provided 80 ms int8 features limit the findings. No WER, clinical benefit or state-of-the-art result is claimed.
 
 Related 2026-release typing metadata is registered separately; its 2025 acquisition dates satisfy the date rule, but raw typing arrays are not acquired/trained. No verified compatible 2026-recorded speech data was included.
+
+## Compaction: approved 2025-only scope
+
+Each representation used the same 407/250/122 split, 3,517 test reference tokens, freshly trained width-64 two-layer GRU, seed 20261009, lr=0.003, dropout=0.2, batch 16, maximum 30 epochs and patience 8. Input-dependent normalization was fitted on train only.
+
+| Representation | Selected epoch | Validation PER | Test errors / tokens | Test PER |
+|---|---:|---:|---:|---:|
+| float20 | 21 | 74.6034% | 2648 / 3517 | 75.2914% |
+| int8_20 | 24 | 73.8035% | 2647 / 3517 | 75.2630% |
+| int8_80 | 30 | 61.1518% | 2258 / 3517 | 64.2024% |
+
+| Contrast | PER difference | Paired session-bootstrap 95% interval |
+|---|---:|---:|
+| int8_20 vs float20 | -0.0284 pp | [-1.6367, +1.1147] pp |
+| int8_80 vs float20 | -11.0890 pp | [-12.6029, -9.4345] pp |
+| int8_80 vs int8_20 | -11.0606 pp | [-12.6071, -9.2294] pp |
+
+The int8_20/float20 difference is one edit in this run and its interval crosses zero. The 80 ms representation performs better in this fixed-budget pilot. Neither result proves losslessness, equivalence or generally better compaction: representation changes affect optimization, temporal context and sequence length; this is one seed, one participant and five eligible test sessions. The 80 ms model selected its final allowed epoch, so convergence is not matched. No trial was silently dropped.
+
+The test-ID digest matches the primary comparison. Each of these three checkpoints was decoded once. An initial command accidentally referenced the original split; the provenance guard rejected it before a final directory or test predictions existed, then the explicit scoped split was supplied. The corrected reproduction command is in the model guide.
+
+Local ledger: `artifacts/compaction-final-2025-20261009/comparison.json`; training plan/selection and histories: `artifacts/compaction-2025-20261009/`. All generated outputs are preserved and git-ignored.
