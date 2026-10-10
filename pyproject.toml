@@ -17,14 +17,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-training = ["torch==2.10.0", "filelock>=4,<5"]
+training = ["torch==2.14.1", "filelock>=4,<5"]
 
 [dependency-groups]
 dev = [
     "pytest>=8.3,<10",
     "pytest-cov>=6,<8",
     "ruff>=0.12,<1",
-    "torch==2.10.0",
+    "torch==2.14.1",
     "filelock>=4,<5",
 ]
 
