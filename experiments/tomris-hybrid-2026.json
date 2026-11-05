@@ -1,0 +1,756 @@
+{
+  "name": "tomris-hybrid-2026",
+  "dataset": "t15-voice2026",
+  "publication_min_year": 2026,
+  "data": "datasets/voice2026/full",
+  "splits": "datasets/voice2026/splits/splits.csv",
+  "metadata": "datasets/voice2026/metadata/trials.csv",
+  "representation": "voice2026-float20",
+  "protocol": "standard",
+  "design": "docs/tomris-hybrid-design.md",
+  "success_metric": "1 - corpus PER on the 1,750 frozen test IDs (42,321 reference tokens, word boundaries included)",
+  "targets": {
+    "neural_per_greedy": 0.2,
+    "system_per_track_A1": 0.1
+  },
+  "tracks": {
+    "A0": "strict zero-shot: no information from the evaluated day",
+    "A1": "causal unlabelled: features of earlier trials of the same day, never labels",
+    "B": "A1 plus LM pseudo-labels of earlier trials updating only DSE and head (CORP-style baseline, not a contribution)",
+    "C": "few-shot: first ~50 labelled trials of each test day; evaluated on the remaining trials only"
+  },
+  "gates": {
+    "1": "s1-gru-recipe validation neural PER <= 0.33",
+    "2": "s2-hybrid-nodse mean >= 1 point better than s2-gru-nodse and same sign on 3/3 seeds",
+    "3": "hybrid A1 validation neural PER <= 0.24 and >= 5 points better than stage-2 on days 153-174",
+    "4": "hybrid A1 validation system PER (D2 + 3-seed ensemble) <= 0.12",
+    "5": "final train+val models, single test decoding of A0/A1/B/C; target A1 system PER <= 0.10"
+  },
+  "selection": "validation greedy PER of EMA weights (track A1) every eval_every steps; test never used",
+  "final_step_rule": "final-* runs use steps = ceil(median best_step of the matching stage-3 family / 1000) * 1000, written here before training them",
+  "decoding": {
+    "D0": "greedy (neural PER)",
+    "D1": "prefix beam 32 + blank penalty tuned on validation",
+    "D2": "lexicon trie + interpolated Kneser-Ney word n-gram; words mapped back with the frozen CMUdict rule (system PER, WER)",
+    "ensemble": "frame-wise mean of 3-seed log-posteriors, no seed selection",
+    "leakage": "LM/lexicon text filtered of exact normalized val/test sentences; filtered_text_sha256 recorded below before test decoding"
+  },
+  "lm_text_sha256": null,
+  "frozen_sha256": null,
+  "runs": [
+    {
+      "name": "s1-gru-recipe-s0",
+      "family": "s1-gru-recipe",
+      "stage": 1,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "articulatory_head": false,
+        "intermediate_ctc": false,
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "tier_weight": 0,
+        "inter_weight": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s1-gru-recipe-s1",
+      "family": "s1-gru-recipe",
+      "stage": 1,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "articulatory_head": false,
+        "intermediate_ctc": false,
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "tier_weight": 0,
+        "inter_weight": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s1-gru-recipe-s2",
+      "family": "s1-gru-recipe",
+      "stage": 1,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "articulatory_head": false,
+        "intermediate_ctc": false,
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "tier_weight": 0,
+        "inter_weight": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-hybrid-nodse-s0",
+      "family": "s2-hybrid-nodse",
+      "stage": 2,
+      "model": {
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-hybrid-nodse-s1",
+      "family": "s2-hybrid-nodse",
+      "stage": 2,
+      "model": {
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-hybrid-nodse-s2",
+      "family": "s2-hybrid-nodse",
+      "stage": 2,
+      "model": {
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-gru-nodse-s0",
+      "family": "s2-gru-nodse",
+      "stage": 2,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-gru-nodse-s1",
+      "family": "s2-gru-nodse",
+      "stage": 2,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-gru-nodse-s2",
+      "family": "s2-gru-nodse",
+      "stage": 2,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "hybrid-s0",
+      "family": "hybrid",
+      "stage": 3,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "hybrid-s1",
+      "family": "hybrid",
+      "stage": 3,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "hybrid-s2",
+      "family": "hybrid",
+      "stage": 3,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "gru-control-s0",
+      "family": "gru-control",
+      "stage": 3,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "gru-control-s1",
+      "family": "gru-control",
+      "stage": 3,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "gru-control-s2",
+      "family": "gru-control",
+      "stage": 3,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-dse-lookup-s0",
+      "family": "abl-dse-lookup",
+      "stage": "ablation",
+      "model": {
+        "dse": "lookup"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "abl-dse-lookup-s1",
+      "family": "abl-dse-lookup",
+      "stage": "ablation",
+      "model": {
+        "dse": "lookup"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "abl-dse-lookup-s2",
+      "family": "abl-dse-lookup",
+      "stage": "ablation",
+      "model": {
+        "dse": "lookup"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "abl-film-only-s0",
+      "family": "abl-film-only",
+      "stage": "ablation",
+      "model": {
+        "remap_rank": 0
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-film-only-s1",
+      "family": "abl-film-only",
+      "stage": "ablation",
+      "model": {
+        "remap_rank": 0
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-film-only-s2",
+      "family": "abl-film-only",
+      "stage": "ablation",
+      "model": {
+        "remap_rank": 0
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-no-synthetic-days-s0",
+      "family": "abl-no-synthetic-days",
+      "stage": "ablation",
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "augment": {
+          "day_transform_prob": 0.0
+        }
+      }
+    },
+    {
+      "name": "abl-no-synthetic-days-s1",
+      "family": "abl-no-synthetic-days",
+      "stage": "ablation",
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "augment": {
+          "day_transform_prob": 0.0
+        }
+      }
+    },
+    {
+      "name": "abl-no-synthetic-days-s2",
+      "family": "abl-no-synthetic-days",
+      "stage": "ablation",
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "augment": {
+          "day_transform_prob": 0.0
+        }
+      }
+    },
+    {
+      "name": "abl-mgsm-mean-s0",
+      "family": "abl-mgsm-mean",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "mean"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-mgsm-mean-s1",
+      "family": "abl-mgsm-mean",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "mean"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-mgsm-mean-s2",
+      "family": "abl-mgsm-mean",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "mean"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-mgsm-single-s0",
+      "family": "abl-mgsm-single",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "single"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-mgsm-single-s1",
+      "family": "abl-mgsm-single",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "single"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-mgsm-single-s2",
+      "family": "abl-mgsm-single",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "single"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-router-frame-s0",
+      "family": "abl-router-frame",
+      "stage": "ablation",
+      "model": {
+        "router": "frame"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-router-frame-s1",
+      "family": "abl-router-frame",
+      "stage": "ablation",
+      "model": {
+        "router": "frame"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-router-frame-s2",
+      "family": "abl-router-frame",
+      "stage": "ablation",
+      "model": {
+        "router": "frame"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-no-articulatory-s0",
+      "family": "abl-no-articulatory",
+      "stage": "ablation",
+      "model": {
+        "articulatory_head": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "tier_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-articulatory-s1",
+      "family": "abl-no-articulatory",
+      "stage": "ablation",
+      "model": {
+        "articulatory_head": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "tier_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-articulatory-s2",
+      "family": "abl-no-articulatory",
+      "stage": "ablation",
+      "model": {
+        "articulatory_head": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "tier_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-intermediate-s0",
+      "family": "abl-no-intermediate",
+      "stage": "ablation",
+      "model": {
+        "intermediate_ctc": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "inter_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-intermediate-s1",
+      "family": "abl-no-intermediate",
+      "stage": "ablation",
+      "model": {
+        "intermediate_ctc": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "inter_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-intermediate-s2",
+      "family": "abl-no-intermediate",
+      "stage": "ablation",
+      "model": {
+        "intermediate_ctc": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "inter_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-blank-calibration-s0",
+      "family": "abl-no-blank-calibration",
+      "stage": "ablation",
+      "model": {
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-no-blank-calibration-s1",
+      "family": "abl-no-blank-calibration",
+      "stage": "ablation",
+      "model": {
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-no-blank-calibration-s2",
+      "family": "abl-no-blank-calibration",
+      "stage": "ablation",
+      "model": {
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "final-hybrid-trainval-s0",
+      "family": "final-hybrid-trainval",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-hybrid-trainval-s1",
+      "family": "final-hybrid-trainval",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-hybrid-trainval-s2",
+      "family": "final-hybrid-trainval",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-gru-control-trainval-s0",
+      "family": "final-gru-control-trainval",
+      "stage": 5,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-gru-control-trainval-s1",
+      "family": "final-gru-control-trainval",
+      "stage": 5,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-gru-control-trainval-s2",
+      "family": "final-gru-control-trainval",
+      "stage": 5,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    }
+  ]
+}
