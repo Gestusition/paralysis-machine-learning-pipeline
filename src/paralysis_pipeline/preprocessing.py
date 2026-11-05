@@ -147,6 +147,34 @@ class SessionStandardizer:
         return result
 
 
+class GlobalStandardizer(SessionStandardizer):
+    """One pooled training z-score applied identically to every day, seen or unseen.
+
+    Per-day statistics make training days look unlike unseen days (which fall back to
+    pooled statistics). Tomris-Hybrid instead standardizes all days the same way and
+    learns any day-specific correction from unlabelled context in the model.
+    """
+
+    def transform_trial(self, trial: Trial) -> Trial:
+        if self._pooled is None:
+            raise RuntimeError("GlobalStandardizer must be fitted before transform")
+        features = ((trial.features - self._pooled.mean) / self._pooled.std).astype(np.float32)
+        return replace(trial, features=features)
+
+    def to_json(self) -> str:
+        payload = json.loads(super().to_json())
+        return json.dumps(payload | {"mode": "global", "sessions": {}})
+
+    @classmethod
+    def from_json(cls, text: str) -> GlobalStandardizer:
+        if json.loads(text).get("mode") != "global":
+            raise ValueError("not a global standardizer")
+        restored = SessionStandardizer.from_json(text)
+        result = cls(restored.min_std)
+        result._pooled = restored._pooled
+        return result
+
+
 UNSEEN_POLICIES = ("error", "dedicated")
 
 
