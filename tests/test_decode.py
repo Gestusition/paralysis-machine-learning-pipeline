@@ -1,0 +1,144 @@
+import math
+
+import cmudict
+import numpy as np
+import pytest
+
+from paralysis_pipeline.data import PHONEMES, WORD_BOUNDARY_ID
+from paralysis_pipeline.decode import (
+    Lexicon,
+    NGramLM,
+    filter_heldout,
+    lexicon_beam_search,
+    log_softmax,
+    prefix_beam_search,
+    word_pronunciation,
+    words_to_phonemes,
+)
+from paralysis_pipeline.evaluate import greedy_decode
+
+CLASS = {p: i for i, p in enumerate(PHONEMES)}
+WORDS = ["how", "good", "are", "you", "hood", "tell", "my", "nurse", "hello", "to", "two"]
+
+
+@pytest.fixture(scope="module")
+def lexicon() -> Lexicon:
+    return Lexicon.build(WORDS + ["notaword_zz"], cmudict.dict())
+
+
+def emissions(labels, *, strength=5.0, blank=2.0, noise=0.5, seed=0, gap=2):
+    rng = np.random.default_rng(seed)
+    logits = rng.normal(0, noise, (gap * len(labels) + 3, 41))
+    logits[:, 0] += blank
+    for position, label in enumerate(labels):
+        logits[1 + gap * position, label] += strength
+    return log_softmax(logits)
+
+
+def test_prefix_beam_matches_greedy_on_peaky_posteriors():
+    labels = [CLASS["HH"], CLASS["AW"], WORD_BOUNDARY_ID]
+    log_probs = emissions(labels, noise=0.0)
+    assert prefix_beam_search(log_probs, beam=8) == labels
+    import torch
+
+    greedy = greedy_decode(torch.from_numpy(log_probs)[None], torch.tensor([len(log_probs)]))
+    assert greedy[0] == labels
+
+
+def test_prefix_beam_merges_paths_and_keeps_repeats():
+    # Repeated label separated by blank frames survives; adjacent frames collapse.
+    log_probs = np.full((5, 41), -20.0)
+    log_probs[:, 0] = -0.01
+    log_probs[0, 5], log_probs[0, 0] = -0.01, -20
+    log_probs[2, 5], log_probs[2, 0] = -0.01, -20
+    assert prefix_beam_search(log_probs) == [5, 5]
+    log_probs[1, 5], log_probs[1, 0] = -0.01, -20
+    assert prefix_beam_search(log_probs) == [5]
+
+
+def test_blank_penalty_recovers_weak_emissions():
+    labels = [CLASS["T"], CLASS["UW"], WORD_BOUNDARY_ID]
+    log_probs = emissions(labels, strength=2.0, blank=2.5, noise=0.0)
+    assert prefix_beam_search(log_probs) == []
+    assert prefix_beam_search(log_probs, blank_penalty=1.0) == labels
+
+
+def test_decoder_input_validation():
+    with pytest.raises(ValueError, match="shape"):
+        prefix_beam_search(np.zeros((3, 5)))
+    with pytest.raises(ValueError, match="finite"):
+        prefix_beam_search(np.full((3, 41), np.nan))
+    with pytest.raises(ValueError, match="beam"):
+        prefix_beam_search(np.zeros((3, 41)), beam=0)
+
+
+def test_lexicon_build_uses_frozen_first_pronunciation(lexicon):
+    assert "notaword_zz" not in lexicon.pronunciations
+    assert lexicon.pronunciations["to"] == lexicon.pronunciations["two"]
+    assert word_pronunciation("to", cmudict.dict()) == (CLASS["T"], CLASS["UW"])
+    assert word_pronunciation("x", {"x": [["Q1"]]}) is None
+    assert word_pronunciation("x", {"x": [[]]}) is None
+    over = Lexicon.build(["pike's"], cmudict.dict(), {"pike's": ["P", "AY", "K", "S"]})
+    assert over.pronunciations["pike's"] == tuple(CLASS[p] for p in ("P", "AY", "K", "S"))
+    assert len(lexicon.digest()) == 64 and len(lexicon) == len(WORDS)
+    with pytest.raises(ValueError):
+        Lexicon({})
+    with pytest.raises(ValueError):
+        Lexicon({"bad": (WORD_BOUNDARY_ID,)})
+
+
+def test_lexicon_search_corrects_a_substitution_with_the_lm(lexicon):
+    lm = NGramLM(3).fit(
+        [s.split() for s in ["how good are you", "tell my nurse hello", "how are you"]]
+    )
+    reference = words_to_phonemes(["how", "good", "are", "you"], lexicon.pronunciations)
+    noisy = list(reference)
+    noisy[3] = CLASS["UW"]  # "good" G UH D -> G UW D is not a word
+    log_probs = emissions(noisy, strength=6.0)
+    for position, label in enumerate(reference):
+        log_probs[1 + 2 * position, label] = max(log_probs[1 + 2 * position, label], -3.0)
+    assert prefix_beam_search(log_probs) == noisy
+    result = lexicon_beam_search(log_probs, lexicon, lm, lm_weight=1.0)
+    assert result.words == ("how", "good", "are", "you")
+    assert list(result.phonemes) == reference
+    assert math.isfinite(result.score)
+
+
+def test_lexicon_search_homophones_open_word_and_no_lm(lexicon):
+    lm = NGramLM(2).fit([["go", "to", "bed"], ["two", "dogs"]])
+    labels = list(lexicon.pronunciations["two"])  # no closing boundary: closed implicitly
+    result = lexicon_beam_search(emissions(labels, noise=0.0), lexicon, lm)
+    assert result.words in {("to",), ("two",)}
+    plain = lexicon_beam_search(emissions(labels + [WORD_BOUNDARY_ID], noise=0.0), lexicon)
+    assert plain.words in {("to",), ("two",)}
+    empty = lexicon_beam_search(emissions([CLASS["ZH"]], noise=0.0), lexicon, lm)
+    assert empty.words == () and empty.score == float("-inf")
+    with pytest.raises(ValueError):
+        lexicon_beam_search(np.zeros((2, 41)), lexicon, beam=0)
+
+
+def test_kneser_ney_is_normalized_and_prefers_seen_order():
+    lm = NGramLM(3).fit([["a", "b", "c"], ["a", "c"], ["b", "c", "a"]])
+    for history in ([], ["a"], ["a", "b"], ["q", "z"]):
+        total = sum(math.exp(lm.log_prob(history, w)) for w in sorted(lm.vocabulary))
+        assert total == pytest.approx(1.0, abs=1e-9)
+    assert lm.sentence_log_prob(["a", "b", "c"]) > lm.sentence_log_prob(["c", "b", "a"])
+    assert lm.log_prob([], "never") == lm.log_prob([], "<unk>")
+    unigram = NGramLM(1).fit([["a"], ["b"]])
+    assert unigram.log_prob(["a"], "b") == unigram.log_prob([], "b")
+    with pytest.raises(RuntimeError):
+        NGramLM().log_prob([], "a")
+    with pytest.raises(ValueError):
+        NGramLM().fit([])
+    with pytest.raises(ValueError):
+        NGramLM(order=0)
+
+
+def test_heldout_filter_removes_normalized_matches():
+    kept, report = filter_heldout(
+        ["How good are you?", "tell my nurse", "", "HOW GOOD ARE YOU"], ["how good are you"]
+    )
+    assert kept == [["tell", "my", "nurse"]]
+    assert report["removed_heldout_matches"] == 2 and report["kept"] == 1
+    _, again = filter_heldout(["tell my nurse"], [])
+    assert again["filtered_text_sha256"] == report["filtered_text_sha256"]
