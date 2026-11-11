@@ -681,10 +681,18 @@ def load_plan(path: Path) -> dict:
     return plan
 
 
-def _open_dataset(plan: dict):  # pragma: no cover - needs the prepared 2026 release
-    from paralysis_pipeline.voice import VoiceDataset
+def _open_dataset(plan: dict, data: Path | None = None):  # pragma: no cover - needs real data
+    """Open the plan's view; ``data`` points at another prepared ``full`` directory.
 
-    return VoiceDataset(plan["data"], plan["splits"], plan["representation"])
+    A relocated preparation must carry the plan's frozen split table byte for byte.
+    """
+    from paralysis_pipeline.voice import VoiceDataset, digest
+
+    directory = Path(data) if data is not None else Path(plan["data"])
+    prepared = directory.parent / "splits" / "splits.csv"
+    if data is not None and digest(prepared) != digest(Path(plan["splits"])):
+        raise SystemExit(f"{prepared} differs from the frozen split table {plan['splits']}")
+    return VoiceDataset(directory, plan["splits"], plan["representation"])
 
 
 def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wiring
@@ -703,9 +711,11 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
     eval_cmd.add_argument("--track", choices=TRACKS, default="A1")
     eval_cmd.add_argument("--out", type=Path, required=True)
     eval_cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    for command in (train_cmd, eval_cmd):
+        command.add_argument("--data", type=Path, help="prepared 'full' directory")
     args = parser.parse_args(argv)
     plan = load_plan(args.plan)
-    dataset = _open_dataset(plan)
+    dataset = _open_dataset(plan, args.data)
     if args.command == "train":
         run = next(r for r in plan["runs"] if r["name"] == args.run)
         training = dict(run.get("training", {}))

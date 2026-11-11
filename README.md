@@ -85,11 +85,11 @@ train+val final runs.
 Train on a CUDA machine holding the prepared `datasets/voice2026/full`:
 
 ```sh
-artifacts/.venv-gpu/Scripts/python.exe -m paralysis_pipeline.hybrid_train train --plan experiments/tomris-hybrid-2026.json --run s1-gru-recipe-s0 --out artifacts/tomris-hybrid --device cuda
-artifacts/.venv-gpu/Scripts/python.exe -m paralysis_pipeline.hybrid_train evaluate --plan experiments/tomris-hybrid-2026.json --checkpoint artifacts/tomris-hybrid/s1-gru-recipe-s0/best.pt --split val --track A1 --out artifacts/tomris-hybrid-eval/s1-gru-recipe-s0-val-A1 --device cuda
+artifacts/.venv-gpu/Scripts/python.exe -m paralysis_pipeline.hybrid_train train --plan experiments/tomris-hybrid-2026.json --run s1-gru-recipe-s0 --out artifacts/tomris-hybrid --device cuda --data artifacts/voice-source/full
+artifacts/.venv-gpu/Scripts/python.exe -m paralysis_pipeline.hybrid_train evaluate --plan experiments/tomris-hybrid-2026.json --checkpoint artifacts/tomris-hybrid/s1-gru-recipe-s0/best.pt --split val --track A1 --out artifacts/tomris-hybrid-eval/s1-gru-recipe-s0-val-A1 --device cuda --data artifacts/voice-source/full
 ```
 
-Test decoding is refused until the plan's `frozen_sha256` is set.
+`--data` points at a fresh preparation (`python -m paralysis_pipeline.voice --out artifacts/voice-source ...`); its split table must equal the frozen one. Test decoding is refused until the plan's `frozen_sha256` is set.
 
 Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
 [reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh
