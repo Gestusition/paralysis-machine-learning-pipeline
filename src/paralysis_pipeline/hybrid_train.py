@@ -488,8 +488,12 @@ def train_hybrid(
     *,
     resume: bool = False,
     log=print,
+    progress_every: int = 100,
 ) -> dict:
-    """Train with validation-only selection; ``val_ids=[]`` trains a fixed step budget."""
+    """Train with validation-only selection; ``val_ids=[]`` trains a fixed step budget.
+
+    ``progress_every`` only prints speed/ETA lines; it never changes training.
+    """
     train_ids, val_ids = list(train_ids), list(val_ids)
     if not train_ids or set(train_ids) & set(val_ids):
         raise ValueError("training IDs must be nonempty and disjoint from validation")
@@ -581,7 +585,7 @@ def train_hybrid(
 
     if state is None:
         commit(payload({}))
-    started = time.monotonic()
+    started = tick = time.monotonic()
     running: dict[str, float] = {}
     while step < config.steps and stale < config.patience:
         model.train()
@@ -609,6 +613,13 @@ def train_hybrid(
         step += 1
         for key, value in parts.items():
             running[key] = running.get(key, 0.0) + value
+        if progress_every and step % progress_every == 0 and step % config.eval_every:
+            now = time.monotonic()
+            pace = (now - tick) / progress_every
+            tick = now
+            remaining = pace * (config.steps - step) / 3600
+            log(json.dumps({"progress_step": step, "s_per_step": round(pace, 3),
+                            "eta_hours": round(remaining, 2)}))  # fmt: skip
         if step % config.eval_every and step != config.steps:
             continue
         count = config.eval_every if step % config.eval_every == 0 else step % config.eval_every
@@ -634,7 +645,7 @@ def train_hybrid(
         row["elapsed_s"] = (history[-1]["elapsed_s"] if history else 0) + (
             time.monotonic() - started
         )
-        started = time.monotonic()
+        started = tick = time.monotonic()
         history.append(row)
         log(json.dumps(row))
         current = payload(metrics)

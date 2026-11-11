@@ -455,6 +455,26 @@ def test_fixed_budget_training_without_validation(days, tmp_path):
     assert summary["val_per"] is None and summary["best_step"] == 3
 
 
+def test_progress_lines_do_not_change_training(days, tmp_path):
+    train, val = days.ids("train"), days.ids("val")
+    lines = []
+    config = small_train(steps=3, eval_every=3)
+    train_hybrid(
+        days, train, val, tmp_path / "p", HybridConfig(**TINY), config, {}, log=lines.append,
+        progress_every=1,
+    )  # fmt: skip
+    progress = [json.loads(line) for line in lines if "progress_step" in line]
+    assert [row["progress_step"] for row in progress] == [1, 2]
+    assert all(row["s_per_step"] >= 0 and row["eta_hours"] >= 0 for row in progress)
+    train_hybrid(
+        days, train, val, tmp_path / "q", HybridConfig(**TINY), config, {}, log=lambda _: None,
+        progress_every=0,
+    )  # fmt: skip
+    first = torch.load(tmp_path / "p/last.pt", weights_only=True)["weights"]
+    second = torch.load(tmp_path / "q/last.pt", weights_only=True)["weights"]
+    assert all(torch.equal(first[k], v) for k, v in second.items())
+
+
 def test_training_input_errors(days, tmp_path):
     train, val = days.ids("train"), days.ids("val")
     config = small_train()
