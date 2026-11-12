@@ -750,6 +750,8 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
         return
     if args.split == "test" and not plan.get("frozen_sha256"):
         raise SystemExit("freeze the plan (frozen_sha256) before decoding the test split")
+    if args.out.exists():
+        raise SystemExit(f"{args.out} already exists; choose a fresh evaluation directory")
     model, vocabulary, standardizer, payload = load_hybrid(args.checkpoint, args.device)
     config = config_from_json(HybridTrainConfig, payload["train_config"])
     ids = dataset.ids(args.split)
