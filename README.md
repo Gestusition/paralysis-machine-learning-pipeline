@@ -4,7 +4,7 @@ Offline attempted-speech decoding from intracortical recordings of a participant
 with paralysis and possible neuralink. The main study uses the **T15 neural-data release published on
 2026-05-08**: 37 sessions and 8,489 trials. Fresh GRU, Tomris-Preview and
 Tomris-Fusion decoders train on these data; the publisher's pretrained voice models
-are not used. This is BrainGate research data, not data from a Neuralink device. The next model, **Tomris-Hybrid**, is implemented but not yet trained; see below.
+are not used. This is BrainGate research data, not data from a Neuralink device. The next model, **Tomris-Hybrid**, is implemented and training; see below.
 
 The instructor's requirement applies to **dataset publication year**, minimum 2025
 and preferably 2026. The neural archive first appeared in the May 2026 Dryad version;
@@ -58,7 +58,7 @@ Lower PER is better. These comparisons do not demonstrate accuracy superiority
 for Tomris. [Measured results and limits](docs/tomris-2026-results.md) include
 all seeds, matched ablations, representation results and paired session intervals.
 
-### Tomris-Hybrid (implemented, not yet trained)
+### Tomris-Hybrid (implemented, training in progress)
 
 [Tomris-Hybrid](docs/tomris-hybrid-design.md) targets **success = 1 − corpus PER ≥ 90%**
 (PER ≤ 10%) on the same 1,750 test IDs. It responds to the measured failure profile:
@@ -81,7 +81,10 @@ lexicon + Kneser-Ney word LM with a mandatory held-out leakage filter.
 stage gates, a parameter-matched GRU control (5.29 M vs 5.31 M), nine ablations and
 train+val final runs.
 
-**No Tomris-Hybrid result exists yet.** The 90% figure is a target, not a measurement.
+**Progress (validation only, test not decoded):** stage 1, the GRU control trained with
+the Hybrid recipe (seed 0), reaches **21.32% validation greedy PER** versus 41.29% for
+the previous GRU; see [results](docs/tomris-hybrid-results.md). No Tomris-Hybrid
+architecture run has finished yet. The 90% figure is a target, not a measurement.
 Train on a CUDA machine holding the prepared `datasets/voice2026/full`:
 
 ```sh
