@@ -1,16 +1,11 @@
 # Agent instructions
 
-## Language on GitHub
+## Language
 
-Always use **English** for everything that goes to GitHub:
-
-- commit messages
-- branch names
-- pull request titles and descriptions
-- issues, review comments and replies
-- files committed to the repository (code, comments, docs, Markdown)
-
-Conversation with the user may be in any language; only GitHub-facing content must be English.
+- **On GitHub, always English:** commit messages, branch names, pull request titles and
+  descriptions, issues, PR/review comments and replies.
+- **Locally, Turkish is fine:** conversation with the user and local working files
+  (for example `datasets.md`) may stay in Turkish.
 
 ## Pull requests
 
