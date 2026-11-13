@@ -121,9 +121,22 @@ its `summary.json` and `history.json`:
 | `model-s1-gru-recipe-s0` | stage 1 GRU | `513ff208…c292` |
 | `model-hybrid-s0` | full Tomris-Hybrid | `193ddd73…416c` |
 
+Decoding inputs and outputs are shared the same way:
+
+| Release | Asset | SHA-256 |
+|---|---|---|
+| `lm-fineweb-3gram` | `fineweb-3gram.json.gz` (19.6 MB), the external-text LM above | `22f501073b0c1fe6c1f6dcb25d991c10e1c0640ce6ea147e35443597f118347f` |
+| `results-hybrid-validation` | `tomris-hybrid-validation-outputs.zip` (99.8 MB): `artifacts/tomris-hybrid-eval` and `artifacts/tomris-hybrid-decode`, validation only | `3fa6e1cc52f63041799904d476127eb9149c7e773b03b804b536a26334a527fb` |
+
+The zip holds per-trial `predictions.jsonl` / `decoded.jsonl` (joinable on `trial_id`
+to `datasets/voice2026/metadata/trials.csv`), `metrics.json`, `tuning.json` and
+`log_probs.npz`, so tables and figures can be made without a GPU or the neural data.
+
 ```sh
 gh release download model-s1-gru-recipe-s0 --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/tomris-hybrid/s1-gru-recipe-s0
 gh release download model-hybrid-s0 --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/tomris-hybrid/hybrid-s0
+gh release download lm-fineweb-3gram --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/lm
+gh release download results-hybrid-validation --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts
 ```
 
 Check each downloaded `best.pt` against the SHA-256 above. The step-by-step setup guide

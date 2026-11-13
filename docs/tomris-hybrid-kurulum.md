@@ -83,6 +83,20 @@ gh release download model-hybrid-s0 --repo Gestusition/paralysis-machine-learnin
 Her release sayfası `best.pt` dosyasının SHA-256'sını yazar; `Get-FileHash` ile kontrol edin.
 Güncel release listesi ve sonuçlar için: [tomris-hybrid-results.md](tomris-hybrid-results.md).
 
+## 5b. Dil modeli ve hazır validation çıktıları (GitHub release)
+
+```powershell
+gh release download lm-fineweb-3gram --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts\lm
+gh release download results-hybrid-validation --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts
+Expand-Archive artifacts\tomris-hybrid-validation-outputs.zip -DestinationPath artifacts
+```
+
+- `artifacts\lm\fineweb-3gram.json.gz` (19,6 MB): sızıntıdan arındırılmış, 3 milyon web
+  cümlesiyle kurulmuş dil modeli. Kullanmak için ~2 GB RAM yeter.
+- Zip, validation tahminlerini ve çözümleme sonuçlarını içerir (`trial_id` ile
+  `datasets\voice2026\metadata\trials.csv`'ye bağlanır). **Makale tabloları ve grafikleri
+  için GPU'ya ve nöral veriye gerek yoktur**; 4. ve 6. adımları atlayabilirsiniz.
+
 ## 6. Değerlendirme ve çözümleme (validation)
 
 Model çıktılarını kaydetme (GPU'da ~5–10 dakika):
@@ -95,6 +109,12 @@ Sözlük + dil modeliyle sistem PER (CPU, ~15–30 dakika):
 
 ```powershell
 .\artifacts\.venv-gpu\Scripts\python.exe -m paralysis_pipeline.decode_eval --runs artifacts\tomris-hybrid-eval\hybrid-s0-val-A1 --split val --out artifacts\tomris-hybrid-decode\hybrid-val --workers 4
+```
+
+Dış metinli dil modeliyle (en iyi sonuç; 8–16 GB RAM'li bilgisayarlarda `--workers 1`):
+
+```powershell
+.\artifacts\.venv-gpu\Scripts\python.exe -m paralysis_pipeline.decode_eval --runs artifacts\tomris-hybrid-eval\hybrid-s0-val-A1 --split val --out artifacts\tomris-hybrid-decode\hybrid-val-fineweb-2 --lm-model artifacts\lm\fineweb-3gram.json.gz --workers 1
 ```
 
 Çıkış klasörü zaten varsa komutlar üzerine yazmayı reddeder; yeni bir `--out` adı verin.
