@@ -60,6 +60,10 @@ all seeds, matched ablations, representation results and paired session interval
 
 ### Tomris-Hybrid (implemented, training in progress)
 
+**New team member?** Start with the step-by-step Windows setup guide
+[docs/tomris-hybrid-kurulum.md](docs/tomris-hybrid-kurulum.md) (Turkish): what to install,
+which data file to download, how to prepare it and where the trained models are.
+
 [Tomris-Hybrid](docs/tomris-hybrid-design.md) targets **success = 1 − corpus PER ≥ 90%**
 (PER ≤ 10%) on the same 1,750 test IDs. It responds to the measured failure profile:
 training-day PER is ~7%, but unseen, drifting days reach ~41–49% with rising deletions.
