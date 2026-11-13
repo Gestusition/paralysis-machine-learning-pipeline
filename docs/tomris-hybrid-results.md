@@ -88,6 +88,30 @@ the weakest part: it knows only the training sentences, and 109 validation word 
 are outside the training lexicon.
 
 
+### External-text LM (`lm_text`)
+
+`lm_text fetch` streamed FineWeb `sample-10BT` (ODC-By 1.0) and kept 3,000,000 short,
+digit-free, fully pronounceable sentences from 191,538 documents. `lm_text build` added
+the 5,118 training cues and **removed 308 web sentences that exactly matched a val/test
+sentence**, then capped the vocabulary at 30,000 words (training words always kept) and
+pruned n-grams seen once.
+
+| Item | Value |
+|---|---|
+| LM text kept / held-out matches removed | 3,004,810 / 308 (3,187 held-out sentences) |
+| `filtered_text_sha256` | `27114f4553fbf7eee814c66c307ad6a8f7a5180b9552afa3642baea0da49ca8c` |
+| Lexicon | 30,075 words, `lexicon_sha256 ed232381…c3c` |
+| n-grams (1/2/3) | 30,077 / 1,594,386 / 3,228,618 |
+
+| Decoding run (validation, A1, Hybrid) | System PER | Success | WER | Settings |
+|---|---:|---:|---:|---|
+| Training-sentence LM, wide grid | 15.21% | 84.79% | 24.83% | 1.5 / 2.0 / 6.0 |
+| **External-text LM** | **14.42%** | **85.58%** | **23.21%** | 1.0 / 1.5 / 2.0 |
+
+The external LM adds 0.8 points. The 90% target is **not reached**; the validation gap
+is 4.4 points.
+
+## Sharing the checkpoint
 
 Weights are not committed to Git. Each checkpoint is a prerelease asset together with
 its `summary.json` and `history.json`:

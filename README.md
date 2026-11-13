@@ -88,7 +88,7 @@ train+val final runs.
 **Progress (validation only, test not decoded):** stage 1, the GRU control trained with
 the Hybrid recipe (seed 0), reaches **21.32% validation greedy PER** versus 41.29% for
 the previous GRU. The full Tomris-Hybrid (seed 0) reaches **18.45%** validation greedy
-PER and, with lexicon + trigram LM decoding, **15.21% system PER (84.8% success)**; see
+PER and, with lexicon + an external-text trigram LM, **14.42% system PER (85.6% success)**; see
 [results](docs/tomris-hybrid-results.md). The 90% target is not reached yet.
 Train on a CUDA machine holding the prepared `datasets/voice2026/full`:
 
