@@ -65,7 +65,8 @@ def write_sentences(
     out.parent.mkdir(parents=True, exist_ok=True)
     digest, written, read = hashlib.sha256(), 0, 0
     temporary = out.with_suffix(out.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8") as file:
+    # newline="\n": identical bytes, and therefore identical hashes, on every OS.
+    with temporary.open("w", encoding="utf-8", newline="\n") as file:
         for document in documents:
             read += 1
             for sentence in clean_sentences(document, pronounceable):
