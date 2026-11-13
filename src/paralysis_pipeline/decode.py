@@ -198,9 +198,10 @@ class NGramLM:
         """Count n-grams in one streaming pass.
 
         ``vocabulary`` caps the word list (other words become ``<unk>``). ``min_count``
-        prunes rare highest-order n-grams *after* continuation counts are derived, so
-        pruning shrinks memory without distorting lower-order statistics; probabilities
-        stay normalized because totals are computed from the kept tables.
+        prunes n-grams above unigrams whose (continuation) count is lower, *after* all
+        continuation counts are derived, so pruning shrinks memory without distorting
+        lower-order statistics; probabilities stay normalized because totals are
+        computed from the kept tables.
         """
         if min_count < 1:
             raise ValueError("min_count must be positive")
@@ -223,9 +224,11 @@ class NGramLM:
             source = highest if k == self.order - 1 else counts[k]
             for gram in source:
                 counts[k - 1][gram[1:]] += 1  # continuation counts N1+(. w)
-        if min_count > 1 and self.order > 1:
-            highest = Counter({g: c for g, c in highest.items() if c >= min_count})
         counts[-1] = highest
+        if min_count > 1:
+            # Prune every order above unigrams; unigrams keep the full vocabulary.
+            for k in range(1, self.order):
+                counts[k] = Counter({g: c for g, c in counts[k].items() if c >= min_count})
         self.vocabulary = seen | {EOS, UNK}
         self._set_counts(counts)
         return self

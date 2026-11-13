@@ -118,6 +118,13 @@ def _init(lexicon: Lexicon, lm: NGramLM) -> None:
     _STATE["lexicon"], _STATE["lm"] = lexicon, lm
 
 
+def _init_file(path: Path, overrides: dict | None) -> None:  # pragma: no cover - subprocess
+    from paralysis_pipeline.lm_text import load_model
+
+    lexicon, lm, _ = load_model(path, overrides=overrides)
+    _init(lexicon, lm)
+
+
 def _decode_one(job: tuple[np.ndarray, dict]) -> tuple[list[int], list[int], list[str]]:
     log_probs, settings = job
     beam = prefix_beam_search(log_probs, blank_penalty=settings["blank_penalty"])
@@ -141,11 +148,18 @@ def score(
     settings: dict,
     *,
     workers: int = 1,
+    lm_file: Path | None = None,
+    overrides: dict | None = None,
 ) -> tuple[dict, list[dict]]:
-    """Greedy (stored), beam (D1) and lexicon + LM (D2) corpus metrics."""
+    """Greedy (stored), beam (D1) and lexicon + LM (D2) corpus metrics.
+
+    With ``lm_file`` each worker loads the saved LM itself instead of receiving a pickled
+    copy, which keeps peak memory near one LM per worker.
+    """
     jobs = [(posteriors[r["trial_id"]], settings) for r in records]
     if workers > 1:
-        with ProcessPoolExecutor(workers, initializer=_init, initargs=(lexicon, lm)) as pool:
+        init, init_args = (_init_file, (lm_file, overrides)) if lm_file else (_init, (lexicon, lm))
+        with ProcessPoolExecutor(workers, initializer=init, initargs=init_args) as pool:
             outputs = list(pool.map(_decode_one, jobs, chunksize=8))
     else:
         _init(lexicon, lm)
@@ -202,6 +216,8 @@ def tune(
     every: int = 4,
     workers: int = 1,
     log=print,
+    lm_file: Path | None = None,
+    overrides: dict | None = None,
 ) -> tuple[dict, list[dict]]:
     """Grid search on every ``every``-th validation trial; lowest system PER wins.
 
@@ -212,7 +228,10 @@ def tune(
     names = list(grid)
     for values in itertools.product(*(grid[n] for n in names)):
         settings = dict(zip(names, values, strict=True))
-        metrics, _ = score(subset, posteriors, sentences, lexicon, lm, settings, workers=workers)
+        metrics, _ = score(
+            subset, posteriors, sentences, lexicon, lm, settings,
+            workers=workers, lm_file=lm_file, overrides=overrides,
+        )  # fmt: skip
         trials.append(metrics)
         log(json.dumps({k: metrics[k] for k in ("settings", "system_per", "beam_per", "wer")}))
     best = min(trials, key=lambda m: m["system_per"])
@@ -232,6 +251,7 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
         "--overrides", type=Path, default=Path("datasets/voice2026/cue-corrections.json")
     )
     parser.add_argument("--lm-text", type=Path, nargs="*", default=[])
+    parser.add_argument("--lm-model", type=Path, help="saved LM file from lm_text build")
     parser.add_argument("--order", type=int, default=3)
     parser.add_argument("--settings-from", type=Path, help="validation metrics.json (test only)")
     parser.add_argument("--workers", type=int, default=4)
@@ -252,25 +272,29 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
     if {assignment.get(r["trial_id"]) for r in records} != {args.split}:
         raise SystemExit(f"evaluation directories do not hold {args.split} trials only")
     corrections = json.loads(args.overrides.read_text(encoding="utf-8"))
-    lexicon, lm, provenance = build_language_model(
-        sentences,
-        assignment,
-        args.lm_text,
-        order=args.order,
-        overrides=corrections.get("pronunciations", {}),
-    )
+    overrides = corrections.get("pronunciations", {})
+    if args.lm_model:
+        from paralysis_pipeline.lm_text import load_model
+
+        lexicon, lm, provenance = load_model(args.lm_model, overrides=overrides)
+    else:
+        lexicon, lm, provenance = build_language_model(
+            sentences, assignment, args.lm_text, order=args.order, overrides=overrides
+        )
     print(json.dumps(provenance, indent=2))
     tuning = None
     if args.split == "val":
         grid = {name: tuple(getattr(args, name)) for name in GRID}
         settings, tuning = tune(
-            records, posteriors, sentences, lexicon, lm, grid=grid, workers=args.workers
-        )
+            records, posteriors, sentences, lexicon, lm, grid=grid, workers=args.workers,
+            lm_file=args.lm_model, overrides=overrides,
+        )  # fmt: skip
     else:
         settings = json.loads(args.settings_from.read_text(encoding="utf-8"))["settings"]
     metrics, rows = score(
-        records, posteriors, sentences, lexicon, lm, settings, workers=args.workers
-    )
+        records, posteriors, sentences, lexicon, lm, settings, workers=args.workers,
+        lm_file=args.lm_model, overrides=overrides,
+    )  # fmt: skip
     metrics |= {
         "split": args.split,
         "track": records[0].get("track"),
