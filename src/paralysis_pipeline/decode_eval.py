@@ -235,6 +235,10 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
     parser.add_argument("--order", type=int, default=3)
     parser.add_argument("--settings-from", type=Path, help="validation metrics.json (test only)")
     parser.add_argument("--workers", type=int, default=4)
+    for name, values in GRID.items():
+        flag = "--" + name.replace("_", "-")
+        parser.add_argument(flag, type=float, nargs="+", default=list(values),
+                            help=f"validation grid for {name}")  # fmt: skip
     parser.add_argument("--plan", type=Path, default=Path("experiments/tomris-hybrid-2026.json"))
     args = parser.parse_args(argv)  # fmt: skip
     if args.out.exists():
@@ -258,7 +262,10 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
     print(json.dumps(provenance, indent=2))
     tuning = None
     if args.split == "val":
-        settings, tuning = tune(records, posteriors, sentences, lexicon, lm, workers=args.workers)
+        grid = {name: tuple(getattr(args, name)) for name in GRID}
+        settings, tuning = tune(
+            records, posteriors, sentences, lexicon, lm, grid=grid, workers=args.workers
+        )
     else:
         settings = json.loads(args.settings_from.read_text(encoding="utf-8"))["settings"]
     metrics, rows = score(
