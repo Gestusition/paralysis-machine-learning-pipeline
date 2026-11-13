@@ -49,6 +49,7 @@ Same recipe as stage 1.
 | **Validation greedy PER, track A1** | **18.45%** (8,084 errors / 43,813 tokens) |
 | Errors | 6,006 substitutions, 1,297 deletions, 781 insertions |
 | Stage 1 GRU, same recipe, validation | 21.32% |
+| `best.pt` SHA-256 (release `model-hybrid-s0`) | `193ddd73e09cf663b67c6e3a39105654b3e46f01a2990dd7f31f96da44cb416c` |
 
 Hybrid is 2.87 points better than the stage 1 GRU on validation. This is **not yet the
 registered architecture comparison**: one seed, and the parameter-matched `gru-control`
@@ -88,11 +89,18 @@ are outside the training lexicon.
 
 
 
-Weights are not committed to Git. They are published as a prerelease asset
-`model-s1-gru-recipe-s0`, together with `summary.json` and `history.json`:
+Weights are not committed to Git. Each checkpoint is a prerelease asset together with
+its `summary.json` and `history.json`:
+
+| Release | Run | `best.pt` SHA-256 |
+|---|---|---|
+| `model-s1-gru-recipe-s0` | stage 1 GRU | `513ff208…c292` |
+| `model-hybrid-s0` | full Tomris-Hybrid | `193ddd73…416c` |
 
 ```sh
 gh release download model-s1-gru-recipe-s0 --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/tomris-hybrid/s1-gru-recipe-s0
+gh release download model-hybrid-s0 --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/tomris-hybrid/hybrid-s0
 ```
 
-Check the downloaded `best.pt` against the SHA-256 above.
+Check each downloaded `best.pt` against the SHA-256 above. The step-by-step setup guide
+is [tomris-hybrid-kurulum.md](tomris-hybrid-kurulum.md).
