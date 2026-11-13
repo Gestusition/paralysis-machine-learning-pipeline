@@ -17,11 +17,15 @@ the validation/test sentences before fitting; the filtered text hash is recorded
 from __future__ import annotations
 
 import functools
+import gzip
 import hashlib
+import json
 import math
+import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -184,21 +188,49 @@ class NGramLM:
         self._context_types: list[Counter] = []
         self._cache: dict[tuple[str, ...], float] = {}
 
-    def fit(self, sentences: Iterable[Sequence[str]]) -> NGramLM:
+    def fit(
+        self,
+        sentences: Iterable[Sequence[str]],
+        *,
+        min_count: int = 1,
+        vocabulary: Iterable[str] | None = None,
+    ) -> NGramLM:
+        """Count n-grams in one streaming pass.
+
+        ``vocabulary`` caps the word list (other words become ``<unk>``). ``min_count``
+        prunes rare highest-order n-grams *after* continuation counts are derived, so
+        pruning shrinks memory without distorting lower-order statistics; probabilities
+        stay normalized because totals are computed from the kept tables.
+        """
+        if min_count < 1:
+            raise ValueError("min_count must be positive")
+        allowed = {sys.intern(w) for w in vocabulary} if vocabulary is not None else None
         highest: Counter = Counter()
+        seen: set[str] = set()
         for words in sentences:
-            tokens = [BOS] * (self.order - 1) + list(words) + [EOS]
-            self.vocabulary.update(words)
+            if allowed is None:
+                words = [sys.intern(w) for w in words]
+            else:
+                words = [w if w in allowed else UNK for w in words]
+            seen.update(words)
+            tokens = [BOS] * (self.order - 1) + words + [EOS]
             for i in range(self.order - 1, len(tokens)):
                 highest[tuple(tokens[i - self.order + 1 : i + 1])] += 1
         if not highest:
             raise ValueError("cannot fit a language model on empty text")
-        self.vocabulary |= {EOS, UNK}
         counts = [Counter() for _ in range(self.order)]
-        counts[-1] = highest
         for k in range(self.order - 1, 0, -1):
-            for gram in counts[k]:
+            source = highest if k == self.order - 1 else counts[k]
+            for gram in source:
                 counts[k - 1][gram[1:]] += 1  # continuation counts N1+(. w)
+        if min_count > 1 and self.order > 1:
+            highest = Counter({g: c for g, c in highest.items() if c >= min_count})
+        counts[-1] = highest
+        self.vocabulary = seen | {EOS, UNK}
+        self._set_counts(counts)
+        return self
+
+    def _set_counts(self, counts: list[Counter]) -> None:
         self._counts = counts
         self._context_totals = [Counter() for _ in range(self.order)]
         self._context_types = [Counter() for _ in range(self.order)]
@@ -207,7 +239,48 @@ class NGramLM:
                 self._context_totals[k][gram[:-1]] += count
                 self._context_types[k][gram[:-1]] += 1
         self._cache = {}
-        return self
+
+    @property
+    def n_grams(self) -> list[int]:
+        return [len(table) for table in self._counts]
+
+    def save(self, path: Path | str, provenance: dict | None = None) -> None:
+        """Compact gzip JSON: a word list plus n-grams as word-index lists."""
+        if not self._counts:
+            raise RuntimeError("fit the language model first")
+        words = sorted(self.vocabulary | {BOS})
+        index = {w: i for i, w in enumerate(words)}
+        payload = {
+            "format": "kneser-ney-1",
+            "order": self.order,
+            "discount": self.discount,
+            "vocabulary": sorted(self.vocabulary),
+            "words": words,
+            "counts": [
+                [[*(index[w] for w in gram), count] for gram, count in sorted(table.items())]
+                for table in self._counts
+            ],
+            "provenance": provenance or {},
+        }
+        with gzip.open(path, "wt", encoding="utf-8") as file:
+            json.dump(payload, file, separators=(",", ":"))
+
+    @classmethod
+    def load(cls, path: Path | str) -> tuple[NGramLM, dict]:
+        with gzip.open(path, "rt", encoding="utf-8") as file:
+            payload = json.load(file)
+        if payload.get("format") != "kneser-ney-1":
+            raise ValueError("not a saved Kneser-Ney language model")
+        lm = cls(payload["order"], payload["discount"])
+        words = [sys.intern(w) for w in payload["words"]]
+        lm.vocabulary = set(payload["vocabulary"])
+        lm._set_counts(
+            [
+                Counter({tuple(words[i] for i in row[:-1]): row[-1] for row in table})
+                for table in payload["counts"]
+            ]
+        )
+        return lm, payload["provenance"]
 
     def _probability(self, gram: tuple[str, ...]) -> float:
         k = len(gram) - 1

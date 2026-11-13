@@ -142,3 +142,30 @@ def test_heldout_filter_removes_normalized_matches():
     assert report["removed_heldout_matches"] == 2 and report["kept"] == 1
     _, again = filter_heldout(["tell my nurse"], [])
     assert again["filtered_text_sha256"] == report["filtered_text_sha256"]
+
+
+def test_pruned_capped_lm_stays_normalized_and_round_trips(tmp_path):
+    text = [["a", "b", "c"], ["a", "c"], ["b", "c", "a"], ["a", "b", "rare"]]
+    lm = NGramLM(3).fit(text, min_count=2, vocabulary=["a", "b", "c"])
+    assert "rare" not in lm.vocabulary and "<unk>" in lm.vocabulary
+    assert lm.n_grams[-1] < NGramLM(3).fit(text).n_grams[-1]
+    for history in ([], ["a"], ["a", "b"]):
+        total = sum(math.exp(lm.log_prob(history, w)) for w in sorted(lm.vocabulary))
+        assert total == pytest.approx(1.0, abs=1e-9)
+    path = tmp_path / "lm.json.gz"
+    lm.save(path, {"source": "test"})
+    restored, provenance = NGramLM.load(path)
+    assert provenance == {"source": "test"} and restored.n_grams == lm.n_grams
+    for history, word in ((["a"], "b"), (["a", "b"], "c"), ([], "rare")):
+        assert restored.log_prob(history, word) == pytest.approx(lm.log_prob(history, word))
+    with pytest.raises(ValueError, match="min_count"):
+        NGramLM().fit(text, min_count=0)
+    with pytest.raises(RuntimeError):
+        NGramLM().save(path)
+    import gzip
+    import json
+
+    with gzip.open(tmp_path / "bad.json.gz", "wt") as file:
+        json.dump({"format": "other"}, file)
+    with pytest.raises(ValueError, match="Kneser"):
+        NGramLM.load(tmp_path / "bad.json.gz")
