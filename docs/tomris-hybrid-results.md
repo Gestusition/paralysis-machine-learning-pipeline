@@ -70,8 +70,19 @@ scored on all 1,496.
 | WER (D2) | 25.06% | — |
 
 Selected settings: blank penalty 1.5, LM weight 1.5, word bonus 2.0. All three sit on
-the edge of the first grid, so a wider grid is the next measurement. The 90% target
-(system PER ≤ 10%) is **not reached**: the gap on validation is 5.4 points. The LM is
+the edge of the first grid, so a wider grid was searched next (blank penalty
+{1, 1.5, 2, 3}, LM weight {1.5, 2, 2.5, 3, 4}, word bonus {2, 3, 4, 6}):
+
+| Decoding run (validation, A1) | System PER | Success | WER | Settings |
+|---|---:|---:|---:|---|
+| Hybrid, first grid | 15.37% | 84.63% | 25.06% | 1.5 / 1.5 / 2.0 |
+| **Hybrid, wide grid** | **15.21%** | **84.79%** | **24.83%** | 1.5 / 2.0 / 6.0 |
+| Hybrid + stage 1 GRU ensemble, wide grid | 15.43% | 84.57% | — | — |
+
+The wider grid adds only 0.16 points and the ensemble with the weaker GRU adds
+nothing, so decoding settings are no longer the bottleneck: the training-sentence LM
+is. A large external-text LM (filtered of val/test sentences) is the next step. The 90% target
+(system PER ≤ 10%) is **not reached**: the gap on validation is 5.2 points. The LM is
 the weakest part: it knows only the training sentences, and 109 validation word types
 are outside the training lexicon.
 
