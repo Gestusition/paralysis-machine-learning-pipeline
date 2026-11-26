@@ -1,9 +1,78 @@
-# Tomris-Hybrid results (validation only)
+# Tomris-Hybrid results
 
 Registered plan: [`experiments/tomris-hybrid-2026.json`](../experiments/tomris-hybrid-2026.json).
 Design and gates: [tomris-hybrid-design.md](tomris-hybrid-design.md).
-The test split has **not** been decoded. Every number below is validation, and the
-same validation split also selected the checkpoint, so it is mildly optimistic.
+The test split was decoded **once** on 2026-11-26, after the plan was frozen
+(`frozen_sha256 e3c5c5bebfc0950fa6920db8fd9b9cd58145f4c7c2ba87368e87940879846b5f`,
+commit `048b467`). The sections after "Test results" are validation numbers.
+
+## Test results (single decoding, frozen protocol)
+
+Split is chronological: train 2023-08-11..12-03, val 2023-12-08..2024-01-07, test
+2024-01-12..01-28 (6 days, 1,750 trials, 42,321 reference tokens). No test sentence occurs
+in train or val.
+
+### Track A1 (causal unlabelled context) — main track
+
+Model `ft-hybrid-trainval-s0`: `hybrid-s0` EMA weights fine-tuned a fixed 10,000 steps
+on train+val at lr 3e-4 (`best.pt` = step 10,000,
+`a1a145668d758880da10f7ccabe930cf25a1fe26e81854e8b11a46c837e6b618`). Decoder: D2
+(lexicon + FineWeb 3-gram, beam 32), settings blank 1.0 / LM 1.5 / bonus 1.0.
+
+| Decoder (test, A1) | PER | Success |
+|---|---:|---:|
+| D0 greedy (neural) | 9.71% | 90.29% |
+| D1 prefix beam + blank penalty | 9.80% | 90.20% |
+| **D2 lexicon + LM (system)** | **6.55%** | **93.45%** |
+| WER (D2) | 10.42% | — |
+
+Per test day, system PER: 01-12 1.90%, 01-14 4.30%, 01-19 5.13%, 01-21 9.24%,
+01-26 12.38%, 01-28 6.78%. Error grows with distance from the last training day.
+
+**Target (A1 test system PER ≤ 10%): measured 6.55%.**
+
+How the settings were chosen (all on validation, before freezing):
+
+1. **Learning rate (proxy).** Two runs fine-tuned `hybrid-s0` on train + val days
+   2023-12-08..12-29 and measured A1 greedy PER on val days 2024-01-05/07 (519 trials;
+   5 of them share a sentence with the added training days). At step 10,000: lr 3e-4
+   9.46%, lr 1e-4 9.86% (`hybrid-s0` on the same days: 22.12%). The rule in the plan
+   (`fine_tune_rule`) picks the lower one, 3e-4.
+2. **Decoder settings.** The final model trains on all of val, so its D2 settings were
+   tuned on the proxy model (`ft-proxy-lr3e-4`, step 10,000) on the same 519 holdout
+   trials: system PER 5.34% there (`hybrid-s0`: 17.86%).
+
+The gain is a temporal effect: training on days closer to the test days. The
+Day-State Encoder, MGSM ladder, articulator-factored head and drift-calibrated blank are
+unchanged; this run does not separate their contributions.
+
+### Track C (first 50 labelled trials per test day)
+
+`hybrid-s0` (not fine-tuned on val), calibrated per day for 200 steps at lr 3e-4 on the
+day-state path and head (settings chosen on validation), evaluated on the remaining
+1,450 trials; D2 settings blank 0.5 / LM 1.5 / bonus 3.0 from validation.
+
+| Decoder (test, C) | PER | Success |
+|---|---:|---:|
+| D0 greedy | 20.24% | 79.76% |
+| D2 system | **16.20%** | **83.80%** |
+| WER (D2) | 24.36% | — |
+
+Per day, system PER: 01-12 6.64%, 01-14 13.34%, 01-19 12.43%, 01-21 20.47%, 01-26 29.32%,
+01-28 15.96%. On validation the same protocol gave 11.04%. Track C starts from a model
+whose last training day is 2023-12-03, 6–8 weeks before the test days, and 50 labelled
+trials do not close that gap; A1 with the train+val model is better on every day. C is
+reported separately and not mixed with A1.
+
+### Caveats
+
+- Trial order inside a day is the source file's trial index; the files carry no
+  timestamps, so chronological order is assumed, not verified. A1 context and C shots
+  depend on it.
+- The FineWeb LM text was filtered of exact val/test sentences (308 removed). LLM
+  rescoring is not part of the frozen protocol, so the LLM-pretraining leakage caveat does
+  not apply to these numbers.
+- One seed; no confidence interval.
 
 ## Stage 1: GRU control with the Hybrid recipe
 

@@ -11,7 +11,15 @@ Read first: `docs/tomris-hybrid-results.md` (all measured numbers),
 `docs/tomris-hybrid-design.md` (design, gates, novelty), `docs/tomris-hybrid-kurulum.md`
 (Windows setup), `experiments/tomris-hybrid-2026.json` (registered runs).
 
-### State (validation only; the test split has never been decoded)
+### Test result (decoded once, 2026-11-26, plan frozen at commit `048b467`)
+
+- A1, `ft-hybrid-trainval-s0` (hybrid-s0 + 10k steps train+val, lr 3e-4) + D2:
+  **test system PER 6.55%, success 93.45%**, WER 10.42%, greedy 9.71%.
+- C, hybrid-s0 calibrated on 50 shots/day + D2: test system PER 16.20%, success 83.80%.
+- Outputs in `artifacts\tomris-hybrid-test`. The test split must not be decoded again.
+- Details: `docs/tomris-hybrid-results.md` "Test results".
+
+### Earlier state (validation only)
 
 | Step | Validation result |
 |---|---|
@@ -20,7 +28,7 @@ Read first: `docs/tomris-hybrid-results.md` (all measured numbers),
 | + lexicon + training-sentence trigram LM | system PER 15.21% |
 | + FineWeb trigram LM (`lm-fineweb-3gram`) | **system PER 14.42%, success 85.58%**, WER 23.21% (blank 1.0 / LM 1.5 / bonus 2.0) |
 
-Target: success = 1 − system PER ≥ 90% on test, track A1. The validation gap is 4.4 points.
+Target: success = 1 − system PER ≥ 90% on test, track A1; measured 93.45%.
 
 ### Local machine (Arda's Windows PC)
 
@@ -47,9 +55,7 @@ Target: success = 1 − system PER ≥ 90% on test, track A1. The validation gap
 - Never decode the test split before `frozen_sha256` is set in the plan; tune everything
   on validation; report numbers as measured, never as targets reached.
 
-### Open options (ask Arda which one)
+### Next (ask Arda)
 
-A. LLM n-best rescoring of the lexicon + LM decoder (no new training): add n-best output
-   to `decode.py`, score with a small local LM, tune its weight on validation.
-B. Freeze the plan and decode the test split once; report the final result.
-C. Open a PR that states the results as they are.
+LLM n-best rescoring (`rescore.py`) and the test decoding are done. The measured A1 test
+result is ≥ 90%, so a PR into `main` may be opened when Arda agrees; still no merge.
