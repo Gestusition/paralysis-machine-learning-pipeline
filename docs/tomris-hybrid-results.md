@@ -189,6 +189,9 @@ its `summary.json` and `history.json`:
 |---|---|---|
 | `model-s1-gru-recipe-s0` | stage 1 GRU | `513ff208…c292` |
 | `model-hybrid-s0` | full Tomris-Hybrid | `193ddd73…416c` |
+| `model-ft-hybrid-trainval-s0` | final model (test A1 system PER 6.55%) | `a1a145668d758880da10f7ccabe930cf25a1fe26e81854e8b11a46c837e6b618` |
+
+The earlier releases stay unchanged, so any of these checkpoints can be used again.
 
 Decoding inputs and outputs are shared the same way:
 
@@ -196,6 +199,7 @@ Decoding inputs and outputs are shared the same way:
 |---|---|---|
 | `lm-fineweb-3gram` | `fineweb-3gram.json.gz` (19.6 MB), the external-text LM above | `22f501073b0c1fe6c1f6dcb25d991c10e1c0640ce6ea147e35443597f118347f` |
 | `results-hybrid-validation` | `tomris-hybrid-validation-outputs.zip` (99.8 MB): `artifacts/tomris-hybrid-eval` and `artifacts/tomris-hybrid-decode`, validation only | `3fa6e1cc52f63041799904d476127eb9149c7e773b03b804b536a26334a527fb` |
+| `results-hybrid-test` | `tomris-hybrid-test-outputs.zip` (99.6 MB): `artifacts/tomris-hybrid-test` (A1 and C test outputs), the proxy holdout outputs that chose the A1 decoder settings, fine-tune summaries | `7434323c9cd5f1c55bd9d714d0817f68b5523b12df7dd85a78d9fede61dbe7b7` |
 
 The zip holds per-trial `predictions.jsonl` / `decoded.jsonl` (joinable on `trial_id`
 to `datasets/voice2026/metadata/trials.csv`), `metrics.json`, `tuning.json` and
@@ -206,7 +210,18 @@ gh release download model-s1-gru-recipe-s0 --repo Gestusition/paralysis-machine-
 gh release download model-hybrid-s0 --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/tomris-hybrid/hybrid-s0
 gh release download lm-fineweb-3gram --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/lm
 gh release download results-hybrid-validation --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts
+gh release download model-ft-hybrid-trainval-s0 --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/tomris-hybrid-ft/ft-hybrid-trainval-s0
+gh release download results-hybrid-test --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts
 ```
+
+To reproduce the A1 test number from the final model (needs the prepared data):
+
+```sh
+python -m paralysis_pipeline.hybrid_train evaluate --plan experiments/tomris-hybrid-2026.json --checkpoint artifacts/tomris-hybrid-ft/ft-hybrid-trainval-s0/best.pt --split test --track A1 --out artifacts/repro-test-A1 --data artifacts/voice-source/full --device cuda
+python -m paralysis_pipeline.decode_eval --runs artifacts/repro-test-A1 --split test --lm-model artifacts/lm/fineweb-3gram.json.gz --settings-from artifacts/tomris-hybrid-decode/ft-proxy-holdout-fineweb/metrics.json --out artifacts/repro-decode-A1
+```
+
+The `--settings-from` file is inside `tomris-hybrid-test-outputs.zip`.
 
 Check each downloaded `best.pt` against the SHA-256 above. The step-by-step setup guide
 is [tomris-hybrid-kurulum.md](tomris-hybrid-kurulum.md).
