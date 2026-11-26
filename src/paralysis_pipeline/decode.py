@@ -333,7 +333,7 @@ def _accumulate(table: dict, state: tuple, pb: float, pnb: float, lm_total: floa
         entry[1] = _logadd(entry[1], pnb)
 
 
-def lexicon_beam_search(
+def lexicon_nbest(
     log_probs: np.ndarray,
     lexicon: Lexicon,
     lm: NGramLM | None = None,
@@ -344,12 +344,11 @@ def lexicon_beam_search(
     word_bonus: float = 0.0,
     prune: float = -12.0,
     top_k: int = 12,
-) -> LexiconDecoding:
-    """CTC prefix search whose phoneme prefixes must spell lexicon words.
+) -> list[Hypothesis]:
+    """Distinct finished word sequences of the lexicon search, best first.
 
-    A word boundary token closes the current word, branching over homophones with the
-    LM. Hypotheses must end on a boundary (references always do); a final open word is
-    closed implicitly. Returns words and their frozen-rule phoneme sequence.
+    Each hypothesis keeps its acoustic (CTC prefix) and n-gram LM log scores apart, so an
+    n-best rescorer can recombine them with other scores.
     """
     _check_log_probs(log_probs)
     if beam < 1:
@@ -396,7 +395,7 @@ def lexicon_beam_search(
                         add((words, child, token), NEG_INF, score, lm_total)
         beams = dict(sorted(following.items(), key=lambda kv: -rank(kv))[:beam])
 
-    finished: list[tuple[float, tuple[str, ...]]] = []
+    finished: dict[tuple[str, ...], tuple[float, float]] = {}
     for (words, node, _), (pb, pnb, lm_total) in beams.items():
         options = [(words, lm_total)] if node == 0 else []
         options += [((*words, w), lm_total + lm_score(words, w)) for w in lexicon.nodes[node].words]
@@ -404,12 +403,60 @@ def lexicon_beam_search(
             if not candidate:
                 continue
             final_lm = candidate_lm + (lm.log_prob(candidate, EOS) if lm is not None else 0.0)
-            score = _logadd(pb, pnb) + lm_weight * final_lm + word_bonus * len(candidate)
-            finished.append((score, candidate))
-    if not finished:
+            acoustic = _logadd(pb, pnb)
+            previous = finished.get(candidate)
+            if previous is None or acoustic > previous[0]:
+                finished[candidate] = (acoustic, final_lm)
+    hypotheses = [
+        Hypothesis(words, acoustic, final_lm) for words, (acoustic, final_lm) in finished.items()
+    ]
+    # Same order as the earlier max over (score, words): ties go to the larger tuple.
+    hypotheses.sort(key=lambda h: (h.score(lm_weight, word_bonus), h.words), reverse=True)
+    return hypotheses
+
+
+@dataclass(frozen=True)
+class Hypothesis:
+    """One finished word sequence with its separable score components."""
+
+    words: tuple[str, ...]
+    acoustic: float
+    lm: float
+
+    def score(self, lm_weight: float, word_bonus: float) -> float:
+        return self.acoustic + lm_weight * self.lm + word_bonus * len(self.words)
+
+
+def lexicon_beam_search(
+    log_probs: np.ndarray,
+    lexicon: Lexicon,
+    lm: NGramLM | None = None,
+    *,
+    beam: int = 32,
+    blank_penalty: float = 0.0,
+    lm_weight: float = 0.5,
+    word_bonus: float = 0.0,
+    prune: float = -12.0,
+    top_k: int = 12,
+) -> LexiconDecoding:
+    """CTC prefix search whose phoneme prefixes must spell lexicon words.
+
+    A word boundary token closes the current word, branching over homophones with the
+    LM. Hypotheses must end on a boundary (references always do); a final open word is
+    closed implicitly. Returns words and their frozen-rule phoneme sequence.
+    """
+    hypotheses = lexicon_nbest(
+        log_probs, lexicon, lm, beam=beam, blank_penalty=blank_penalty, lm_weight=lm_weight,
+        word_bonus=word_bonus, prune=prune, top_k=top_k,
+    )  # fmt: skip
+    if not hypotheses:
         return LexiconDecoding((), (), NEG_INF)
-    score, words = max(finished, key=lambda item: (item[0], item[1]))
-    return LexiconDecoding(words, tuple(words_to_phonemes(words, lexicon.pronunciations)), score)
+    best = hypotheses[0]
+    return LexiconDecoding(
+        best.words,
+        tuple(words_to_phonemes(best.words, lexicon.pronunciations)),
+        best.score(lm_weight, word_bonus),
+    )
 
 
 def filter_heldout(

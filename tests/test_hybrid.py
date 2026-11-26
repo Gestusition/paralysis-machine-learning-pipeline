@@ -21,6 +21,12 @@ from paralysis_pipeline.hybrid import (
     parameter_count,
     trial_summary,
 )
+from paralysis_pipeline.hybrid_calibrate import (
+    CalibrationConfig,
+    adapted_parameters,
+    calibrate,
+    calibration_split,
+)
 from paralysis_pipeline.hybrid_train import (
     EMA,
     ContextBank,
@@ -512,3 +518,87 @@ def test_registered_plan_is_valid(tmp_path):
     path.write_text(json.dumps(bad))
     with pytest.raises(ValueError, match="partitions"):
         load_plan(path)
+
+
+# --- Track C few-shot calibration ---
+
+
+@pytest.fixture
+def calib_setup():
+    seed_everything(small_train())
+    days = FakeDataset({"t15.2023.08.11": "train", "t15.2023.10.01": "val",
+                        "t15.2023.10.05": "val"}, per_day=7)  # fmt: skip
+    train, val = days.ids("train"), days.ids("val")
+    scaler = GlobalStandardizer().fit(days.iter_trials(train))
+    vocab = SessionVocabulary.from_sessions(days.sessions(train), unseen="dedicated")
+    model = HybridDecoder(HybridConfig(**TINY), len(vocab.sessions))
+    bank = ContextBank(days, val, scaler, 6, keep=set(val))
+    return days, val, scaler, vocab, model, bank
+
+
+def test_split_takes_first_trials_of_each_day(calib_setup):
+    days, val, _, _, _, bank = calib_setup
+    split = calibration_split(bank, val, 3)
+    assert set(split) == {"t15.2023.10.01", "t15.2023.10.05"}
+    for session, (shots, rest) in split.items():
+        order = bank.day_trials[session]
+        assert shots == order[:3] and rest == order[3:]
+        assert not set(shots) & set(rest)
+
+
+def test_only_day_state_and_head_are_trainable(calib_setup):
+    model = calib_setup[4]
+    adapted = adapted_parameters(model)
+    names = {n.split(".")[0] for n, p in model.named_parameters() if p.requires_grad}
+    assert names <= {"day_encoder", "adapter", "final_norm", "articulator", "residual_head",
+                     "blank_shift"}  # fmt: skip
+    assert "stages" not in names and "patch" not in names
+    assert len(adapted) == sum(p.requires_grad for p in model.parameters())
+
+
+def test_calibration_leaves_input_model_and_frozen_parts_untouched(calib_setup):
+    days, val, scaler, vocab, model, bank = calib_setup
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    config = CalibrationConfig(shots=3, steps=(0, 2), batch_size=2, learning_rate=1e-2)
+    results = calibrate(model, days, val, bank, scaler, vocab, small_train(), config,
+                        log=lambda _: None)  # fmt: skip
+    assert all(torch.equal(before[k], v) for k, v in model.state_dict().items())
+    zero, two = results[0], results[2]
+    assert zero[0]["n_trials"] == two[0]["n_trials"] == len(val) - 2 * 3
+    assert {r["track"] for r in two[1]} == {"C"}
+    shots = {t for s, _ in calibration_split(bank, val, 3).values() for t in s}
+    assert not shots & {r["trial_id"] for r in two[1]}
+    assert all(np.isfinite(p).all() for p in two[2].values())
+    again = calibrate(model, days, val, bank, scaler, vocab, small_train(), config,
+                      log=lambda _: None)  # fmt: skip
+    assert again[2][0]["per"] == two[0]["per"]
+
+
+def test_calibration_config_validation():
+    with pytest.raises(ValueError):
+        CalibrationConfig(shots=0)
+    with pytest.raises(ValueError):
+        CalibrationConfig(learning_rate=0)
+    assert CalibrationConfig(steps=(5, 0, 5)).steps == (0, 5)
+
+
+def test_fine_tune_from_checkpoint_reuses_its_preprocessing(days, tmp_path):
+    train, val = days.ids("train"), days.ids("val")
+    model_config = HybridConfig(**TINY)
+    train_hybrid(days, train, val, tmp_path / "base", model_config, small_train(), {"p": 1},
+                 log=lambda _: None)  # fmt: skip
+    init = torch.load(tmp_path / "base/best.pt", weights_only=True)
+    summary = train_hybrid(
+        days, train + val, [], tmp_path / "ft", model_config, small_train(steps=2), {"p": 2},
+        log=lambda _: None, init=init,
+    )  # fmt: skip
+    assert summary["steps_run"] == 2 and summary["val_per"] is None
+    tuned = torch.load(tmp_path / "ft/best.pt", weights_only=True)
+    assert tuned["standardizer"] == init["standardizer"]
+    assert tuned["vocabulary"] == init["vocabulary"]
+    assert torch.equal(tuned["weights"]["day_encoder.pca_basis"],
+                       init["ema_weights"]["day_encoder.pca_basis"])  # fmt: skip
+    assert not torch.equal(tuned["weights"]["patch.weight"], init["ema_weights"]["patch.weight"])
+    with pytest.raises(ValueError, match="architecture"):
+        train_hybrid(days, train, val, tmp_path / "bad", replace(model_config, width=40),
+                     small_train(), {"p": 3}, init=init)  # fmt: skip

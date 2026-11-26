@@ -489,10 +489,14 @@ def train_hybrid(
     resume: bool = False,
     log=print,
     progress_every: int = 100,
+    init: dict | None = None,
 ) -> dict:
     """Train with validation-only selection; ``val_ids=[]`` trains a fixed step budget.
 
     ``progress_every`` only prints speed/ETA lines; it never changes training.
+    ``init`` is a saved checkpoint payload to fine-tune from: its EMA weights, global
+    standardizer, session vocabulary and DSE PCA basis are reused unchanged, so the
+    input distribution stays the one the checkpoint was trained on.
     """
     train_ids, val_ids = list(train_ids), list(val_ids)
     if not train_ids or set(train_ids) & set(val_ids):
@@ -519,6 +523,14 @@ def train_hybrid(
             raise ValueError("resume configuration or dataset differs from saved state")
         standardizer = GlobalStandardizer.from_json(state["standardizer"])
         vocabulary = SessionVocabulary.from_json(state["vocabulary"])
+    elif init is not None:
+        if init.get("format") != FORMAT or init["articulatory_sha256"] != articulatory.TABLE_SHA256:
+            raise ValueError("init is not a compatible Tomris-Hybrid checkpoint")
+        if HybridConfig(**init["model_config"]) != model_config:
+            raise ValueError("init checkpoint architecture differs from the run's model config")
+        out.mkdir(parents=True, exist_ok=False)
+        standardizer = GlobalStandardizer.from_json(init["standardizer"])
+        vocabulary = SessionVocabulary.from_json(init["vocabulary"])
     else:
         out.mkdir(parents=True, exist_ok=False)
         standardizer = GlobalStandardizer().fit(dataset.iter_trials(train_ids))
@@ -529,7 +541,10 @@ def train_hybrid(
         dataset, train_ids + val_ids, standardizer, config.bank_frames, keep=set(train_ids)
     )
     model = HybridDecoder(model_config, len(vocabulary.sessions))
-    if model_config.dse == "amortized":
+    if init is not None:
+        # Weights include the DSE PCA buffers of the original (training-only) fit.
+        model.load_state_dict(init["ema_weights"])
+    elif model_config.dse == "amortized":
         mean, basis = bank.pca(train_ids, model_config.pca_components)
         model.day_encoder.set_pca(torch.from_numpy(mean), torch.from_numpy(basis))
     model.to(config.device)
@@ -689,6 +704,10 @@ def load_plan(path: Path) -> dict:
         config_from_json(HybridTrainConfig, run.get("training", {}))
         if set(run.get("train_partitions", ["train"])) - {"train", "val"}:
             raise ValueError("runs may train only on train/val partitions")
+        if bool(run.get("init_checkpoint")) != bool(run.get("init_sha256")):
+            raise ValueError("init_checkpoint and init_sha256 must be given together")
+        if run.get("holdout_sessions") and "val" in run.get("train_partitions", ["train"]):
+            raise ValueError("holdout runs add the other val days themselves; list only train")
     return plan
 
 
@@ -733,9 +752,28 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
         if args.device:
             training["device"] = args.device
         partitions = run.get("train_partitions", ["train"])
+        holdout = set(run.get("holdout_sessions", []))
         train_ids = [t for p in partitions for t in dataset.ids(p)]
         val_ids = [] if "val" in partitions else dataset.ids("val")
+        if holdout:
+            # Proxy check: train on train + the other val days, select on these val days.
+            all_val = dataset.ids("val")
+            val_ids = [t for t in all_val if dataset.info(t).session in holdout]
+            train_ids += [t for t in all_val if dataset.info(t).session not in holdout]
+            if {dataset.info(t).session for t in val_ids} != holdout:
+                raise SystemExit("holdout_sessions must all be validation sessions")
         provenance = {"plan": str(args.plan), "run": args.run, "partitions": partitions}
+        init = None
+        if run.get("init_checkpoint"):
+            path = Path(run["init_checkpoint"])
+            with path.open("rb") as file:
+                found = hashlib.file_digest(file, "sha256").hexdigest()
+            if found != run["init_sha256"]:
+                raise SystemExit(f"{path}: SHA-256 {found} differs from the plan's init_sha256")
+            init = torch.load(path, map_location="cpu", weights_only=True)
+            provenance |= {"init_checkpoint": str(path), "init_sha256": found}
+        if holdout:
+            provenance["holdout_sessions"] = sorted(holdout)
         summary = train_hybrid(
             dataset,
             train_ids,
@@ -745,6 +783,7 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
             config_from_json(HybridTrainConfig, training),
             provenance,
             resume=args.resume,
+            init=init,
         )
         print(json.dumps(summary, indent=2))
         return
