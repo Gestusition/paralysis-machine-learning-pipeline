@@ -803,6 +803,29 @@
       "init_checkpoint": "artifacts/tomris-hybrid/hybrid-s0/best.pt",
       "init_sha256": "193ddd73e09cf663b67c6e3a39105654b3e46f01a2990dd7f31f96da44cb416c",
       "note": "Selects the fine-tune learning rate: train + val days 2023-12-08..12-29, A1 greedy PER on val days 2024-01-05/07"
+    },
+    {
+      "name": "ft-hybrid-trainval-s0",
+      "family": "ft-final",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "steps": 10000,
+        "warmup": 500,
+        "learning_rate": 0.0003,
+        "eval_every": 1000,
+        "patience": 10
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ],
+      "init_checkpoint": "artifacts/tomris-hybrid/hybrid-s0/best.pt",
+      "init_sha256": "193ddd73e09cf663b67c6e3a39105654b3e46f01a2990dd7f31f96da44cb416c",
+      "note": "Fixed 10,000-step fine-tune of hybrid-s0 on train+val; lr 3e-4 chosen by the fine_tune_rule (ft-proxy holdout greedy PER at step 10,000: lr 3e-4 9.46%, lr 1e-4 9.86%); no validation selection, the step-10,000 weights are used"
     }
   ],
   "fine_tune_rule": "ft-hybrid-trainval-s0 starts from hybrid-s0 EMA weights and trains a fixed 10,000 steps on train+val; its learning rate is the ft-proxy learning rate with the lower holdout PER at step 10,000, written here before training it"
