@@ -228,3 +228,22 @@ def test_llm_rescoring_can_flip_the_choice_and_tunes_on_validation(lexicon):
     assert sentence_text(["i", "am"], "plain") == "i am"
     with pytest.raises(ValueError):
         sentence_text(["a"], "other")
+
+
+def test_llm_cache_skips_scored_sentences_and_torn_lines(tmp_path):
+    from paralysis_pipeline.rescore import add_llm_scores
+
+    rows = [{"candidates": [{"words": ["a"]}, {"words": ["b"]}]}]
+    cache = tmp_path / "llm.jsonl"
+    calls = []
+
+    def scorer(texts):
+        calls.append(list(texts))
+        return [-float(len(t)) for t in texts]
+
+    assert add_llm_scores(rows, scorer, "plain", cache=cache, chunk=1) == 2
+    with cache.open("a", encoding="utf-8") as file:
+        file.write('["c", -1')  # torn last line
+    add_llm_scores(rows, scorer, "plain", cache=cache)
+    assert calls == [["a"], ["b"]]
+    assert rows[0]["candidates"][1]["llm_plain"] == -1.0

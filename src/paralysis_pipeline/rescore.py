@@ -150,11 +150,44 @@ class LLMScorer:  # pragma: no cover - needs transformers and model weights
 
 
 def add_llm_scores(
-    rows: Sequence[dict], scorer: Callable[[Sequence[str]], list[float]], text_format: str
+    rows: Sequence[dict],
+    scorer: Callable[[Sequence[str]], list[float]],
+    text_format: str,
+    *,
+    cache: Path | None = None,
+    chunk: int = 4096,
 ) -> int:
-    """Store ``llm_<format>`` on every candidate; each distinct sentence is scored once."""
+    """Store ``llm_<format>`` on every candidate; each distinct sentence is scored once.
+
+    With ``cache`` (a JSON lines file of ``[text, score]``) finished chunks survive an
+    interrupted run and are not scored again.
+    """
     texts = sorted({sentence_text(c["words"], text_format) for r in rows for c in r["candidates"]})
-    table = dict(zip(texts, scorer(texts), strict=True))
+    table: dict[str, float] = {}
+    if cache is not None and cache.exists():
+        with cache.open(encoding="utf-8") as file:
+            for line in file:
+                try:
+                    text, value = json.loads(line)
+                except json.JSONDecodeError:  # a line cut short by a power loss
+                    continue
+                table[text] = value
+    if cache is not None and cache.exists() and cache.stat().st_size:
+        with cache.open("rb") as file:
+            file.seek(-1, 2)
+            torn = file.read(1) != b"\n"
+        if torn:
+            with cache.open("a", encoding="utf-8") as file:
+                file.write("\n")
+    missing = [t for t in texts if t not in table]
+    for begin in range(0, len(missing), chunk):
+        part = missing[begin : begin + chunk]
+        scores = scorer(part)
+        table.update(zip(part, scores, strict=True))
+        if cache is not None:
+            with cache.open("a", encoding="utf-8") as file:
+                for text, value in zip(part, scores, strict=True):
+                    file.write(json.dumps([text, value]) + "\n")
     for row in rows:
         for candidate in row["candidates"]:
             candidate[f"llm_{text_format}"] = table[sentence_text(candidate["words"], text_format)]
@@ -324,7 +357,11 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
     else:
         settings, formats = None, args.formats
     scorer = LLMScorer(args.llm, args.device, dtype=args.dtype)
-    distinct = {f: add_llm_scores(rows, scorer, f) for f in formats}
+    tag = "".join(ch if ch.isalnum() or ch in ".-" else "_" for ch in args.llm)
+    distinct = {
+        f: add_llm_scores(rows, scorer, f, cache=args.nbest / f"llm-{tag}-{args.dtype}-{f}.jsonl")
+        for f in formats
+    }
     tuning = None
     if settings is None:
         search = {name: tuple(getattr(args, name)) for name in GRID}
