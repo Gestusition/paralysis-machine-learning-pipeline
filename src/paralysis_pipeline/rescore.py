@@ -45,11 +45,11 @@ def sentence_text(words: Sequence[str], text_format: str) -> str:
     return text[:1].upper() + text[1:] + "."
 
 
-def _nbest_one(job: tuple[np.ndarray, dict, int]) -> list[dict]:
-    log_probs, settings, n = job
+def _nbest_one(job: tuple[np.ndarray, dict, int, int]) -> list[dict]:
+    log_probs, settings, n, beam = job
     lexicon = decode_eval._STATE["lexicon"]
     hypotheses = lexicon_nbest(
-        log_probs, lexicon, decode_eval._STATE["lm"],
+        log_probs, lexicon, decode_eval._STATE["lm"], beam=beam,
         blank_penalty=settings["blank_penalty"], lm_weight=settings["lm_weight"],
         word_bonus=settings["word_bonus"],
     )  # fmt: skip
@@ -76,10 +76,11 @@ def build_nbest(
     workers: int = 1,
     lm_file: Path | None = None,
     overrides: dict | None = None,
+    beam: int = 32,
 ) -> list[dict]:
     if n < 1:
         raise ValueError("n must be positive")
-    jobs = [(posteriors[r["trial_id"]], settings, n) for r in records]
+    jobs = [(posteriors[r["trial_id"]], settings, n, beam) for r in records]
     if workers > 1:
         init, init_args = (
             (decode_eval._init_file, (lm_file, overrides)) if lm_file
@@ -107,13 +108,15 @@ def build_nbest(
 class LLMScorer:  # pragma: no cover - needs transformers and model weights
     """Natural-log sentence probability under a causal LM, with an EOS term."""
 
-    def __init__(self, name: str, device: str = "cpu", batch_size: int = 64) -> None:
+    def __init__(
+        self, name: str, device: str = "cpu", batch_size: int = 64, dtype: str = "float32"
+    ) -> None:
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.torch = torch
         self.tokenizer = AutoTokenizer.from_pretrained(name)
-        self.model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch.float32)
+        self.model = AutoModelForCausalLM.from_pretrained(name, dtype=getattr(torch, dtype))
         self.model.to(device).eval()
         self.device = device
         self.batch_size = batch_size
@@ -252,13 +255,18 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
     nbest.add_argument("--decode-settings", type=Path, required=True,
                        help="validation decode_eval metrics.json (blank/LM/bonus)")  # fmt: skip
     nbest.add_argument("--n", type=int, default=32)
+    nbest.add_argument("--beam", type=int, default=32)
     nbest.add_argument("--workers", type=int, default=4)
     score = commands.add_parser("score")
     score.add_argument("--nbest", type=Path, required=True, help="nbest output directory")
     score.add_argument("--llm", default="HuggingFaceTB/SmolLM2-360M")
     score.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    score.add_argument("--dtype", choices=("float32", "bfloat16", "float16"), default="float32")
     score.add_argument("--formats", nargs="+", choices=FORMATS, default=list(FORMATS))
     score.add_argument("--settings-from", type=Path, help="validation metrics.json (test only)")
+    for name, values in GRID.items():
+        score.add_argument("--" + name.replace("_", "-"), type=float, nargs="+",
+                           default=list(values), help=f"validation grid for {name}")  # fmt: skip
     for command in (nbest, score):
         command.add_argument("--split", choices=("val", "test"), required=True)
         command.add_argument("--out", type=Path, required=True)
@@ -290,11 +298,12 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
             lexicon, lm, _ = load_model(args.lm_model, overrides=overrides)
         rows = build_nbest(
             records, posteriors, sentences, settings, args.n, lexicon=lexicon, lm=lm,
-            workers=args.workers, lm_file=args.lm_model, overrides=overrides,
+            workers=args.workers, lm_file=args.lm_model, overrides=overrides, beam=args.beam,
         )  # fmt: skip
         args.out.mkdir(parents=True)
         _write_jsonl(args.out / "nbest.jsonl", rows)
         info = {"split": args.split, "runs": [str(r) for r in args.runs], "n": args.n,
+                "beam": args.beam,
                 "search_settings": settings, "lm_model": str(args.lm_model),
                 "language_model": decode_metrics.get("language_model")}  # fmt: skip
         (args.out / "nbest.json").write_text(json.dumps(info, indent=2) + "\n", "utf-8")
@@ -314,16 +323,11 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
         settings, formats = frozen["settings"], [frozen["settings"]["text_format"]]
     else:
         settings, formats = None, args.formats
-    scorer = LLMScorer(args.llm, args.device)
+    scorer = LLMScorer(args.llm, args.device, dtype=args.dtype)
     distinct = {f: add_llm_scores(rows, scorer, f) for f in formats}
     tuning = None
     if settings is None:
-        search = dict(GRID)
-        search["lm_weight"] = tuple(
-            sorted({*GRID["lm_weight"], info["search_settings"]["lm_weight"]})
-        )
-        search["word_bonus"] = tuple(sorted({*GRID["word_bonus"],
-                                             info["search_settings"]["word_bonus"]}))  # fmt: skip
+        search = {name: tuple(getattr(args, name)) for name in GRID}
         settings, tuning = tune_rows(rows, formats, search)
     metrics, decoded = score_rows(rows, settings)
     no_llm, _ = score_rows(rows, info["search_settings"] | {"llm_weight": 0.0,
