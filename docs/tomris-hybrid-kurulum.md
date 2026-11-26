@@ -4,6 +4,12 @@ Bu rehber, sıfırdan bir Windows bilgisayarda Tomris-Hybrid modellerini çalı�
 **neyin indirileceğini ve hangi sırayla** yapılacağını anlatır. Komutları PowerShell'e
 tek tek yapıştırın. Her komut bitmeden bir sonrakine geçmeyin.
 
+> **Her şey tek yerde:** son model (test başarısı %93,45), dil modeli, test çıktıları ve
+> kısa kullanım talimatı GitHub'daki **`tomris-hybrid-final`** release sayfasında:
+> https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/tomris-hybrid-final
+> (deponun ana sayfasında sağdaki **Releases → Latest**). Bu rehber, aynı adımların ayrıntılı
+> halidir; son model için 5c'ye bakın.
+
 | Ne gerekir | Neden |
 |---|---|
 | NVIDIA ekran kartı (8 GB+) ve güncel sürücü | Yalnızca **eğitim** için. Değerlendirme ve çözümleme CPU'da da çalışır |
@@ -97,6 +103,27 @@ Expand-Archive artifacts\tomris-hybrid-validation-outputs.zip -DestinationPath a
   `datasets\voice2026\metadata\trials.csv`'ye bağlanır). **Makale tabloları ve grafikleri
   için GPU'ya ve nöral veriye gerek yoktur**; 4. ve 6. adımları atlayabilirsiniz.
 
+## 5c. Son model (test başarısı %93,45) ve test çıktıları
+
+```powershell
+gh release download tomris-hybrid-final --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts\final
+New-Item -ItemType Directory -Force artifacts\tomris-hybrid-ft\ft-hybrid-trainval-s0, artifacts\lm | Out-Null
+Copy-Item artifacts\final\tomris-hybrid-final-best.pt artifacts\tomris-hybrid-ft\ft-hybrid-trainval-s0\best.pt
+Copy-Item artifacts\final\fineweb-3gram.json.gz artifacts\lm\
+Expand-Archive artifacts\final\tomris-hybrid-test-outputs.zip -DestinationPath . -Force
+Get-FileHash artifacts\tomris-hybrid-ft\ft-hybrid-trainval-s0\best.pt
+```
+
+Son satır `A1A145668D758880…E6B618` yazmalı. Sonuç `artifacts\tomris-hybrid-test\decode-A1\metrics.json`
+içinde (GPU ve veri gerekmez). Modeli kendiniz test etmek için (3. ve 4. adımlar gerekli):
+
+```powershell
+.\artifacts\.venv-gpu\Scripts\python.exe -m paralysis_pipeline.hybrid_train evaluate --plan experiments\tomris-hybrid-2026.json --checkpoint artifacts\tomris-hybrid-ft\ft-hybrid-trainval-s0\best.pt --split test --track A1 --out artifacts\repro-test-A1 --data artifacts\voice-source\full --device cuda
+.\artifacts\.venv-gpu\Scripts\python.exe -m paralysis_pipeline.decode_eval --runs artifacts\repro-test-A1 --split test --lm-model artifacts\lm\fineweb-3gram.json.gz --settings-from artifacts\tomris-hybrid-decode\ft-proxy-holdout-fineweb\metrics.json --out artifacts\repro-decode-A1
+```
+
+İkinci komut sistem PER %6,55 vermelidir. Testte yalnızca bu dondurulmuş ayarlar kullanılır.
+
 ## 6. Değerlendirme ve çözümleme (validation)
 
 Model çıktılarını kaydetme (GPU'da ~5–10 dakika):
@@ -131,7 +158,7 @@ adları ve aşamalar `experiments\tomris-hybrid-2026.json` içindedir.
 
 ## Kurallar
 
-- **Test kümesini açmayın.** Test çözümlemesi plan dondurulmadan reddedilir. Tüm ayarlar
-  validation'da seçilir.
+- **Testte ayar denemeyin.** Plan donduruldu ve test bir kez çözüldü; test yalnızca 5c'deki
+  dondurulmuş ayarlarla yeniden üretilebilir. Yeni ayarlar validation'da seçilir.
 - Ağırlıklar, hazırlanmış veri ve tahminler Git'e commit edilmez (`artifacts\` yok sayılır).
   Modeller release eki olarak paylaşılır.
