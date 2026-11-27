@@ -4,7 +4,7 @@ Offline attempted-speech decoding from intracortical recordings of a participant
 with paralysis and possible neuralink. The main study uses the **T15 neural-data release published on
 2026-05-08**: 37 sessions and 8,489 trials. Fresh GRU, Tomris-Preview and
 Tomris-Fusion decoders train on these data; the publisher's pretrained voice models
-are not used. This is BrainGate research data, not data from a Neuralink device. A Superior Tomris model is under development and training, for it's first generation error rate expected to be under 30 percent and for later Tomris manifested to be have error rate under 10 percent.
+are not used. This is BrainGate research data, not data from a Neuralink device. The latest model, **Tomris-Hybrid**, reaches **93.45% test success** (system PER 6.55%, track A1). Model, files and instructions: [release `tomris-hybrid-final`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/tomris-hybrid-final); details below.
 
 The instructor's requirement applies to **dataset publication year**, minimum 2025
 and preferably 2026. The neural archive first appeared in the May 2026 Dryad version;
@@ -57,6 +57,74 @@ on the same test set are:
 Lower PER is better. These comparisons do not demonstrate accuracy superiority
 for Tomris. [Measured results and limits](docs/tomris-2026-results.md) include
 all seeds, matched ablations, representation results and paired session intervals.
+
+### Tomris-Hybrid
+
+**New team member?** Start with the step-by-step Windows setup guide
+[docs/tomris-hybrid-kurulum.md](docs/tomris-hybrid-kurulum.md) (Turkish): what to install,
+which data file to download, how to prepare it and where the trained models are.
+
+[Tomris-Hybrid](docs/tomris-hybrid-design.md) targets **success = 1 − corpus PER ≥ 90%**
+(PER ≤ 10%) on the same 1,750 test IDs. It responds to the measured failure profile:
+training-day PER is ~7%, but unseen, drifting days reach ~41–49% with rising deletions.
+Its four proposed mechanisms are:
+
+1. **Day-State Encoder:** an amortized day adapter (FiLM + rank-4 group remapping),
+   inferred from unlabelled features of earlier same-day trials and trained with
+   coherent synthetic day transforms.
+2. **Memory-Gated Scale Mixture ladder:** a causal recurrent state picks the dilated
+   convolution scale frame by frame.
+3. **Articulator-factored CTC head:** a fixed phoneme × feature matrix plus
+   manner/place/voicing tier CTCs.
+4. **Drift-calibrated blank:** the day state shifts the blank logit.
+
+It also uses global standardization, strong seeded augmentation, EMA and
+recency-weighted sampling. Decoding adds prefix beam search with a blank penalty and a
+lexicon + Kneser-Ney word LM with a mandatory held-out leakage filter.
+[`experiments/tomris-hybrid-2026.json`](experiments/tomris-hybrid-2026.json) registers
+stage gates, a parameter-matched GRU control (5.29 M vs 5.31 M), nine ablations and
+train+val final runs.
+
+**Test result (decoded once, after the plan was frozen):** the final model
+`ft-hybrid-trainval-s0` (`hybrid-s0` fine-tuned a fixed 10,000 steps on train+val)
+reaches **6.55% system PER, 93.45% success** on the 1,750 test trials in track A1
+(greedy PER 9.71%, WER 10.42%), with lexicon + leak-filtered FineWeb trigram LM. Track C
+(50 labelled trials per day, from `hybrid-s0`) reaches 16.20% system PER (83.80%). All
+settings were chosen on validation; one seed. Most of the gain over the validation-era
+model comes from training on days closer to the test days. Details, per-day numbers and
+caveats: [results](docs/tomris-hybrid-results.md).
+
+**Everything in one place:** the release page
+[`tomris-hybrid-final`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/tomris-hybrid-final)
+(Releases → Latest on the repository front page) holds the final model, the LM, the test
+outputs and step-by-step instructions in Turkish.
+
+**Download the trained model without training** (needs read access to this repository and
+the [GitHub CLI](https://cli.github.com/)):
+
+```sh
+gh release download model-ft-hybrid-trainval-s0 --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/tomris-hybrid-ft/ft-hybrid-trainval-s0
+gh release download lm-fineweb-3gram --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts/lm
+gh release download results-hybrid-test --repo Gestusition/paralysis-machine-learning-pipeline --dir artifacts
+```
+
+| Release | Contents | `best.pt` / asset SHA-256 |
+|---|---|---|
+| `model-ft-hybrid-trainval-s0` | final model, test A1 93.45% | `a1a14566…e6b618` |
+| `lm-fineweb-3gram` | FineWeb trigram LM used for decoding | `22f50107…347f` |
+| `results-hybrid-test` | test outputs; the numbers can be recomputed without a GPU | `7434323c…e7b7` |
+| `model-hybrid-s0`, `model-s1-gru-recipe-s0` | earlier models, kept unchanged | see [results](docs/tomris-hybrid-results.md#sharing-the-checkpoint) |
+
+Reproduce the test number from the downloaded model (needs the prepared data,
+see the [setup guide](docs/tomris-hybrid-kurulum.md)); unzip `tomris-hybrid-test-outputs.zip`
+in the project folder first (its paths start with `artifacts/`); it holds the frozen decoder settings:
+
+```sh
+python -m paralysis_pipeline.hybrid_train evaluate --plan experiments/tomris-hybrid-2026.json --checkpoint artifacts/tomris-hybrid-ft/ft-hybrid-trainval-s0/best.pt --split test --track A1 --out artifacts/repro-test-A1 --data artifacts/voice-source/full --device cuda
+python -m paralysis_pipeline.decode_eval --runs artifacts/repro-test-A1 --split test --lm-model artifacts/lm/fineweb-3gram.json.gz --settings-from artifacts/tomris-hybrid-decode/ft-proxy-holdout-fineweb/metrics.json --out artifacts/repro-decode-A1
+```
+
+`--data` points at a fresh preparation (`python -m paralysis_pipeline.voice --out artifacts/voice-source ...`); its split table must equal the frozen one. Test decoding is refused until the plan's `frozen_sha256` is set.
 
 Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
 [reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh

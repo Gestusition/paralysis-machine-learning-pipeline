@@ -1,0 +1,876 @@
+{
+  "name": "tomris-hybrid-2026",
+  "dataset": "t15-voice2026",
+  "publication_min_year": 2026,
+  "data": "datasets/voice2026/full",
+  "splits": "datasets/voice2026/splits/splits.csv",
+  "metadata": "datasets/voice2026/metadata/trials.csv",
+  "representation": "voice2026-float20",
+  "protocol": "standard",
+  "design": "docs/tomris-hybrid-design.md",
+  "success_metric": "1 - corpus PER on the 1,750 frozen test IDs (42,321 reference tokens, word boundaries included)",
+  "targets": {
+    "neural_per_greedy": 0.2,
+    "system_per_track_A1": 0.1
+  },
+  "tracks": {
+    "A0": "strict zero-shot: no information from the evaluated day",
+    "A1": "causal unlabelled: features of earlier trials of the same day, never labels",
+    "B": "A1 plus LM pseudo-labels of earlier trials updating only DSE and head (CORP-style baseline, not a contribution)",
+    "C": "few-shot: first ~50 labelled trials of each test day; evaluated on the remaining trials only"
+  },
+  "gates": {
+    "1": "s1-gru-recipe validation neural PER <= 0.33",
+    "2": "s2-hybrid-nodse mean >= 1 point better than s2-gru-nodse and same sign on 3/3 seeds",
+    "3": "hybrid A1 validation neural PER <= 0.24 and >= 5 points better than stage-2 on days 153-174",
+    "4": "hybrid A1 validation system PER (D2 + 3-seed ensemble) <= 0.12",
+    "5": "final train+val models, single test decoding of A0/A1/B/C; target A1 system PER <= 0.10"
+  },
+  "selection": "validation greedy PER of EMA weights (track A1) every eval_every steps; test never used",
+  "final_step_rule": "final-* runs use steps = ceil(median best_step of the matching stage-3 family / 1000) * 1000, written here before training them",
+  "decoding": {
+    "D0": "greedy (neural PER)",
+    "D1": "prefix beam 32 + blank penalty tuned on validation",
+    "D2": "lexicon trie + interpolated Kneser-Ney word n-gram; words mapped back with the frozen CMUdict rule (system PER, WER)",
+    "ensemble": "frame-wise mean of 3-seed log-posteriors, no seed selection",
+    "leakage": "LM/lexicon text filtered of exact normalized val/test sentences; filtered_text_sha256 recorded below before test decoding"
+  },
+  "lm_text_sha256": "27114f4553fbf7eee814c66c307ad6a8f7a5180b9552afa3642baea0da49ca8c",
+  "frozen_sha256": "e3c5c5bebfc0950fa6920db8fd9b9cd58145f4c7c2ba87368e87940879846b5f",
+  "runs": [
+    {
+      "name": "s1-gru-recipe-s0",
+      "family": "s1-gru-recipe",
+      "stage": 1,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "articulatory_head": false,
+        "intermediate_ctc": false,
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "tier_weight": 0,
+        "inter_weight": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s1-gru-recipe-s1",
+      "family": "s1-gru-recipe",
+      "stage": 1,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "articulatory_head": false,
+        "intermediate_ctc": false,
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "tier_weight": 0,
+        "inter_weight": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s1-gru-recipe-s2",
+      "family": "s1-gru-recipe",
+      "stage": 1,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "articulatory_head": false,
+        "intermediate_ctc": false,
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "tier_weight": 0,
+        "inter_weight": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-hybrid-nodse-s0",
+      "family": "s2-hybrid-nodse",
+      "stage": 2,
+      "model": {
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-hybrid-nodse-s1",
+      "family": "s2-hybrid-nodse",
+      "stage": 2,
+      "model": {
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-hybrid-nodse-s2",
+      "family": "s2-hybrid-nodse",
+      "stage": 2,
+      "model": {
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-gru-nodse-s0",
+      "family": "s2-gru-nodse",
+      "stage": 2,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-gru-nodse-s1",
+      "family": "s2-gru-nodse",
+      "stage": 2,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "s2-gru-nodse-s2",
+      "family": "s2-gru-nodse",
+      "stage": 2,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4,
+        "dse": "none",
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "hybrid-s0",
+      "family": "hybrid",
+      "stage": 3,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "hybrid-s1",
+      "family": "hybrid",
+      "stage": 3,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "hybrid-s2",
+      "family": "hybrid",
+      "stage": 3,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "gru-control-s0",
+      "family": "gru-control",
+      "stage": 3,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "gru-control-s1",
+      "family": "gru-control",
+      "stage": 3,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "gru-control-s2",
+      "family": "gru-control",
+      "stage": 3,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-dse-lookup-s0",
+      "family": "abl-dse-lookup",
+      "stage": "ablation",
+      "model": {
+        "dse": "lookup"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "abl-dse-lookup-s1",
+      "family": "abl-dse-lookup",
+      "stage": "ablation",
+      "model": {
+        "dse": "lookup"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "abl-dse-lookup-s2",
+      "family": "abl-dse-lookup",
+      "stage": "ablation",
+      "model": {
+        "dse": "lookup"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "day_weight": 0
+      }
+    },
+    {
+      "name": "abl-film-only-s0",
+      "family": "abl-film-only",
+      "stage": "ablation",
+      "model": {
+        "remap_rank": 0
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-film-only-s1",
+      "family": "abl-film-only",
+      "stage": "ablation",
+      "model": {
+        "remap_rank": 0
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-film-only-s2",
+      "family": "abl-film-only",
+      "stage": "ablation",
+      "model": {
+        "remap_rank": 0
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-no-synthetic-days-s0",
+      "family": "abl-no-synthetic-days",
+      "stage": "ablation",
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "augment": {
+          "day_transform_prob": 0.0
+        }
+      }
+    },
+    {
+      "name": "abl-no-synthetic-days-s1",
+      "family": "abl-no-synthetic-days",
+      "stage": "ablation",
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "augment": {
+          "day_transform_prob": 0.0
+        }
+      }
+    },
+    {
+      "name": "abl-no-synthetic-days-s2",
+      "family": "abl-no-synthetic-days",
+      "stage": "ablation",
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "augment": {
+          "day_transform_prob": 0.0
+        }
+      }
+    },
+    {
+      "name": "abl-mgsm-mean-s0",
+      "family": "abl-mgsm-mean",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "mean"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-mgsm-mean-s1",
+      "family": "abl-mgsm-mean",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "mean"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-mgsm-mean-s2",
+      "family": "abl-mgsm-mean",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "mean"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-mgsm-single-s0",
+      "family": "abl-mgsm-single",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "single"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-mgsm-single-s1",
+      "family": "abl-mgsm-single",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "single"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-mgsm-single-s2",
+      "family": "abl-mgsm-single",
+      "stage": "ablation",
+      "model": {
+        "scale_mixing": "single"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-router-frame-s0",
+      "family": "abl-router-frame",
+      "stage": "ablation",
+      "model": {
+        "router": "frame"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-router-frame-s1",
+      "family": "abl-router-frame",
+      "stage": "ablation",
+      "model": {
+        "router": "frame"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-router-frame-s2",
+      "family": "abl-router-frame",
+      "stage": "ablation",
+      "model": {
+        "router": "frame"
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "abl-no-articulatory-s0",
+      "family": "abl-no-articulatory",
+      "stage": "ablation",
+      "model": {
+        "articulatory_head": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "tier_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-articulatory-s1",
+      "family": "abl-no-articulatory",
+      "stage": "ablation",
+      "model": {
+        "articulatory_head": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "tier_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-articulatory-s2",
+      "family": "abl-no-articulatory",
+      "stage": "ablation",
+      "model": {
+        "articulatory_head": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "tier_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-intermediate-s0",
+      "family": "abl-no-intermediate",
+      "stage": "ablation",
+      "model": {
+        "intermediate_ctc": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "inter_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-intermediate-s1",
+      "family": "abl-no-intermediate",
+      "stage": "ablation",
+      "model": {
+        "intermediate_ctc": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "inter_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-intermediate-s2",
+      "family": "abl-no-intermediate",
+      "stage": "ablation",
+      "model": {
+        "intermediate_ctc": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "inter_weight": 0
+      }
+    },
+    {
+      "name": "abl-no-blank-calibration-s0",
+      "family": "abl-no-blank-calibration",
+      "stage": "ablation",
+      "model": {
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0
+      }
+    },
+    {
+      "name": "abl-no-blank-calibration-s1",
+      "family": "abl-no-blank-calibration",
+      "stage": "ablation",
+      "model": {
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1
+      }
+    },
+    {
+      "name": "abl-no-blank-calibration-s2",
+      "family": "abl-no-blank-calibration",
+      "stage": "ablation",
+      "model": {
+        "blank_calibration": false
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2
+      }
+    },
+    {
+      "name": "final-hybrid-trainval-s0",
+      "family": "final-hybrid-trainval",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-hybrid-trainval-s1",
+      "family": "final-hybrid-trainval",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-hybrid-trainval-s2",
+      "family": "final-hybrid-trainval",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-gru-control-trainval-s0",
+      "family": "final-gru-control-trainval",
+      "stage": 5,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-gru-control-trainval-s1",
+      "family": "final-gru-control-trainval",
+      "stage": 5,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 1,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "final-gru-control-trainval-s2",
+      "family": "final-gru-control-trainval",
+      "stage": 5,
+      "model": {
+        "backbone": "gru",
+        "width": 416,
+        "stages": 4
+      },
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 2,
+        "eval_every": 1000
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ]
+    },
+    {
+      "name": "ft-proxy-lr1e-4",
+      "family": "ft-proxy",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "steps": 10000,
+        "warmup": 500,
+        "learning_rate": 0.0001,
+        "eval_every": 1000,
+        "patience": 10
+      },
+      "train_partitions": [
+        "train"
+      ],
+      "holdout_sessions": [
+        "t15.2024.01.05",
+        "t15.2024.01.07"
+      ],
+      "init_checkpoint": "artifacts/tomris-hybrid/hybrid-s0/best.pt",
+      "init_sha256": "193ddd73e09cf663b67c6e3a39105654b3e46f01a2990dd7f31f96da44cb416c",
+      "note": "Selects the fine-tune learning rate: train + val days 2023-12-08..12-29, A1 greedy PER on val days 2024-01-05/07"
+    },
+    {
+      "name": "ft-proxy-lr3e-4",
+      "family": "ft-proxy",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "steps": 10000,
+        "warmup": 500,
+        "learning_rate": 0.0003,
+        "eval_every": 1000,
+        "patience": 10
+      },
+      "train_partitions": [
+        "train"
+      ],
+      "holdout_sessions": [
+        "t15.2024.01.05",
+        "t15.2024.01.07"
+      ],
+      "init_checkpoint": "artifacts/tomris-hybrid/hybrid-s0/best.pt",
+      "init_sha256": "193ddd73e09cf663b67c6e3a39105654b3e46f01a2990dd7f31f96da44cb416c",
+      "note": "Selects the fine-tune learning rate: train + val days 2023-12-08..12-29, A1 greedy PER on val days 2024-01-05/07"
+    },
+    {
+      "name": "ft-hybrid-trainval-s0",
+      "family": "ft-final",
+      "stage": 5,
+      "model": {},
+      "training": {
+        "device": "cuda",
+        "threads": 4,
+        "seed": 0,
+        "steps": 10000,
+        "warmup": 500,
+        "learning_rate": 0.0003,
+        "eval_every": 1000,
+        "patience": 10
+      },
+      "train_partitions": [
+        "train",
+        "val"
+      ],
+      "init_checkpoint": "artifacts/tomris-hybrid/hybrid-s0/best.pt",
+      "init_sha256": "193ddd73e09cf663b67c6e3a39105654b3e46f01a2990dd7f31f96da44cb416c",
+      "note": "Fixed 10,000-step fine-tune of hybrid-s0 on train+val; lr 3e-4 chosen by the fine_tune_rule (ft-proxy holdout greedy PER at step 10,000: lr 3e-4 9.46%, lr 1e-4 9.86%); no validation selection, the step-10,000 weights are used"
+    }
+  ],
+  "fine_tune_rule": "ft-hybrid-trainval-s0 starts from hybrid-s0 EMA weights and trains a fixed 10,000 steps on train+val; its learning rate is the ft-proxy learning rate with the lower holdout PER at step 10,000, written here before training it",
+  "frozen": {
+    "date": "2026-11-26",
+    "lm_file": {
+      "path": "artifacts/lm/fineweb-3gram.json.gz",
+      "sha256": "22f501073b0c1fe6c1f6dcb25d991c10e1c0640ce6ea147e35443597f118347f"
+    },
+    "A1": {
+      "checkpoint": "artifacts/tomris-hybrid-ft/ft-hybrid-trainval-s0/best.pt",
+      "checkpoint_sha256": "a1a145668d758880da10f7ccabe930cf25a1fe26e81854e8b11a46c837e6b618",
+      "checkpoint_step": 10000,
+      "decoding": "D2 (lexicon + FineWeb 3-gram, beam 32)",
+      "settings": {
+        "blank_penalty": 1.0,
+        "lm_weight": 1.5,
+        "word_bonus": 1.0
+      },
+      "settings_source": "artifacts/tomris-hybrid-decode/ft-proxy-holdout-fineweb/metrics.json: ft-proxy-lr3e-4 step 10,000 on held-out val days 2024-01-05/07 (519 trials, system PER 0.0534); the final model has no validation left, so its decoder settings come from the proxy",
+      "validation_reference": {
+        "proxy_holdout_greedy_per": 0.09467146126185028,
+        "proxy_holdout_system_per": 0.05341614906832298
+      }
+    },
+    "C": {
+      "checkpoint": "artifacts/tomris-hybrid/hybrid-s0/best.pt",
+      "checkpoint_sha256": "193ddd73e09cf663b67c6e3a39105654b3e46f01a2990dd7f31f96da44cb416c",
+      "calibration": {
+        "shots": 50,
+        "steps": 200,
+        "learning_rate": 0.0003,
+        "weight_decay": 0.0,
+        "batch_size": 16,
+        "seed": 0
+      },
+      "decoding": "D2 (lexicon + FineWeb 3-gram, beam 32)",
+      "settings": {
+        "blank_penalty": 0.5,
+        "lm_weight": 1.5,
+        "word_bonus": 3.0
+      },
+      "settings_source": "artifacts/tomris-hybrid-decode/calib-val-lr3e-4-s200/metrics.json (validation, 1,196 remaining trials, system PER 0.1104)"
+    },
+    "not_frozen": "LLM n-best rescoring and beams above 32 were not tuned for these checkpoints and are not part of the test protocol",
+    "single_decoding": "the test split is decoded once per track with exactly these files and settings"
+  }
+}
