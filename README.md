@@ -5,8 +5,7 @@ with paralysis and possible neuralink. The main study uses the **T15 neural-data
 2026-05-08**: 37 sessions and 8,489 trials. Fresh GRU, Tomris-Preview, Tomris-Fusion and
 Tomris-Hybrid decoders train on these data; the publisher's pretrained voice models
 are not used. This is BrainGate research data, not data from a Neuralink device. The latest model,
-**Tomris-Hybrid**, reaches **93.45% test success** (system PER 6.55%, track A1). Model, files and
-instructions: [release `tomris-hybrid-final`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/tomris-hybrid-final); details below.
+**Tomris-Hybrid**, reaches **93.45% test success** (system PER 6.55%, track A1); details below.
 
 The instructor's requirement applies to **dataset publication year**, minimum 2025
 and preferably 2026. The neural archive first appeared in the May 2026 Dryad version;
@@ -95,11 +94,6 @@ reaches **6.55% system PER, 93.45% success** on the 1,750 test trials in track A
 settings were chosen on validation; one seed. Most of the gain over the validation-era
 model comes from training on days closer to the test days. Details, per-day numbers and
 caveats: [results](docs/tomris-hybrid-results.md).
-
-**Everything in one place:** the release page
-[`tomris-hybrid-final`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/tomris-hybrid-final)
-(Releases → Latest on the repository front page) holds the final model, the LM, the test
-outputs and step-by-step instructions.
 
 **Download the trained model without training** (needs read access to this repository and
 the [GitHub CLI](https://cli.github.com/)):
