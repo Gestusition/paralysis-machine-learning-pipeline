@@ -28,9 +28,7 @@ def test_sentence_text_formats_and_validates():
 
 
 def test_nbest_cached_scoring_and_tuning(tmp_path):
-    lexicon, lm, _ = build_language_model(
-        SENTENCES, ASSIGN, lexicon_source=cmudict.dict(), order=2
-    )
+    lexicon, lm, _ = build_language_model(SENTENCES, ASSIGN, lexicon_source=cmudict.dict(), order=2)
     reference = words_to_phonemes("tell my nurse".split(), lexicon.pronunciations)
     records = [
         {"trial_id": "v2", "session": "s", "track": "A1", "reference": reference, "errors": 1}
@@ -45,7 +43,7 @@ def test_nbest_cached_scoring_and_tuning(tmp_path):
 
     cache = tmp_path / "llm-cache.jsonl"
     # Pre-populate cache with one valid line and one truncated (power-loss) line.
-    cache.write_text(json.dumps(["cached only", -1.0]) + "\n{\"broken", encoding="utf-8")
+    cache.write_text(json.dumps(["cached only", -1.0]) + '\n{"broken', encoding="utf-8")
 
     calls: list[list[str]] = []
 
