@@ -164,7 +164,7 @@ def build(
     )
     if first != second:  # pragma: no cover - the inputs changed between passes
         raise RuntimeError("LM text changed between the two passes")
-    lexicon = Lexicon.build(vocabulary, source)
+    lexicon = Lexicon.build(lm.vocabulary - {EOS, UNK}, source)
     provenance = first | {
         "lm_order": order,
         "min_count": min_count,
