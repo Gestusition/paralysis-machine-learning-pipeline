@@ -158,7 +158,7 @@ metadata, split assignments and experiment plans are versioned.
 |---|---|---|---|
 | **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, PR audit, bug fixes, and E2E verification | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py` | Completed; [verification](docs/team-verification.md) |
 | **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article & reporting module open |
-| **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs and all-model presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, cleanup & update tasks below | 2026 dataset completed (with heavy additions from Kıraç); cleanup & update tasks open |
+| **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs and all-model presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py`, `intervals.py` | Completed (2026 dataset with heavy additions from Kıraç); [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27) |
 
 ### Kıraç: architecture design, core models, pipeline and verification
 
@@ -198,7 +198,7 @@ Completed dataset & preprocessing work (with heavy additions from Kıraç):
 - [x] Cross-check all 8,489 trials and all four feature views independently against source MATLAB arrays.
 - [x] Cover acquisition, loading, preprocessing, splitting and 2026 integration with behavioral tests.
 
-Upcoming cleanup and update tasks (keep all 2026 models, including GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid, working for presentation comparisons):
+Completed cleanup and update tasks (keep all 2026 models, including GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid, working for presentation comparisons):
 
 - [x] **Remove legacy 2025 (`b2t25`) dataset and unused modules:**
   - Delete `datasets/b2t25/` (and `datasets/related-2026/` if no longer needed for the article).
@@ -211,7 +211,7 @@ Upcoming cleanup and update tasks (keep all 2026 models, including GRU, Tomris-P
   - Compute trial-level (1,750 test trials) and session-level (6 test days) 95% bootstrap confidence intervals from Tomris-Hybrid `results-hybrid-test` (`decoded.jsonl`) and record them in `README.md` and `docs/tomris-hybrid-results.md`.
 - [x] **Verify presentation comparison outputs:** (test-ID and token equality checked from frozen ledgers; see [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27))
   - Confirm that the earlier 2026 models (GRU, Tomris-Preview, Tomris-Fusion) and Tomris-Hybrid can all be evaluated cleanly on the same `voice2026` test split and produce a unified comparison summary table.
-- [ ] **Pass full CI after cleanup:**
+- [x] **Pass full CI after cleanup:**
   - Ensure `uv run --frozen ruff check .`, `uv run --frozen ruff format --check .`, `uv run --frozen pytest --cov` (≥ 90% branch coverage), and `uv build --no-sources` all pass, then open a PR into `main`.
 
 ## Reporting handoff
