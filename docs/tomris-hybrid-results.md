@@ -223,5 +223,4 @@ python -m paralysis_pipeline.decode_eval --runs artifacts/repro-test-A1 --split 
 
 The `--settings-from` file is inside `tomris-hybrid-test-outputs.zip`.
 
-Check each downloaded `best.pt` against the SHA-256 above. The step-by-step setup guide
-is [tomris-hybrid-kurulum.md](tomris-hybrid-kurulum.md).
+Check each downloaded `best.pt` against the SHA-256 above.
