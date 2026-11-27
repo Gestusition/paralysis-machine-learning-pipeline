@@ -1,0 +1,386 @@
+"""Unit tests for the one-command live model runner (paralysis_pipeline.run)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+
+from paralysis_pipeline import articulatory
+from paralysis_pipeline import run as run_mod
+from paralysis_pipeline.data import N_CLASSES, N_FEATURES, Trial
+from paralysis_pipeline.decode import NGramLM
+from paralysis_pipeline.hybrid import HybridConfig, HybridDecoder
+from paralysis_pipeline.hybrid_train import HybridTrainConfig
+from paralysis_pipeline.model import ModelConfig, PhonemeDecoder
+from paralysis_pipeline.preprocessing import (
+    GlobalStandardizer,
+    SessionStandardizer,
+    SessionVocabulary,
+)
+
+
+class _TinyDataset:
+    """Minimal in-memory dataset compatible with evaluate() and evaluate_hybrid()."""
+
+    def __init__(self, trials: list[Trial]) -> None:
+        self._trials = {t.trial_id: t for t in trials}
+
+    def ids(self, split: str | None = None) -> list[str]:
+        return list(self._trials)
+
+    def info(self, trial_id: str) -> Trial:
+        return self._trials[trial_id]
+
+    def get(self, trial_id: str) -> Trial:
+        return self._trials[trial_id]
+
+    def load(self, trial_id: str) -> Trial:
+        return self._trials[trial_id]
+
+    def iter_batches(self, ids, batch_size, vocabulary, standardizer, shuffle=False, seed=0):
+        from paralysis_pipeline.preprocessing import make_batch
+
+        for start in range(0, len(ids), batch_size):
+            batch = [self._trials[tid] for tid in ids[start : start + batch_size]]
+            yield make_batch(batch, vocabulary, standardizer)
+
+
+def _make_trial(trial_num: int, session: str, frames: int = 32, seed: int = 0) -> Trial:
+    rng = np.random.default_rng(seed)
+    return Trial(
+        session=session,
+        block=0,
+        trial=trial_num,
+        source_split="test",
+        features=rng.standard_normal((frames, N_FEATURES)).astype(np.float32),
+        phonemes=np.array([1, 2, 3, 40], dtype=np.int64),
+        sentence="hello",
+    )
+
+
+def test_find_gpu_python(tmp_path: Path) -> None:
+    assert run_mod.find_gpu_python(tmp_path) is None
+    win_py = tmp_path / "artifacts" / ".venv-gpu" / "Scripts" / "python.exe"
+    win_py.parent.mkdir(parents=True)
+    win_py.write_bytes(b"")
+    assert run_mod.find_gpu_python(tmp_path) == win_py
+
+
+def test_resolve_device_modes(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run_mod.resolve_device("cpu") == ("cpu", "CPU")
+    with pytest.raises(ValueError, match="device must be"):
+        run_mod.resolve_device("tpu")
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(run_mod, "_mps_available", lambda: False)
+    assert run_mod.resolve_device("auto") == ("cpu", "CPU (CUDA/MPS not available)")
+    with pytest.raises(ValueError, match="CUDA requested"):
+        run_mod.resolve_device("cuda")
+    with pytest.raises(ValueError, match="MPS requested"):
+        run_mod.resolve_device("mps")
+
+    monkeypatch.setattr(run_mod, "_mps_available", lambda: True)
+    assert run_mod.resolve_device("auto") == ("mps", "Apple Silicon MPS (Metal GPU)")
+    assert run_mod.resolve_device("mps") == ("mps", "Apple Silicon MPS (Metal GPU)")
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _idx: "Mock RTX 4060")
+    assert run_mod.resolve_device("auto") == ("cuda", "CUDA (Mock RTX 4060)")
+    assert run_mod.resolve_device("cuda") == ("cuda", "CUDA (Mock RTX 4060)")
+
+
+def test_load_decode_settings_and_sentences(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.json"
+    assert run_mod.load_decode_settings(missing) == run_mod.FROZEN_D2_SETTINGS
+
+    no_key = tmp_path / "no_key.json"
+    no_key.write_text(json.dumps({"other": 1}), encoding="utf-8")
+    assert run_mod.load_decode_settings(no_key) == run_mod.FROZEN_D2_SETTINGS
+
+    valid = tmp_path / "metrics.json"
+    valid.write_text(
+        json.dumps({"settings": {"blank_penalty": 0.5, "lm_weight": 1.2, "word_bonus": 2}}),
+        encoding="utf-8",
+    )
+    assert run_mod.load_decode_settings(valid) == {
+        "blank_penalty": 0.5,
+        "lm_weight": 1.2,
+        "word_bonus": 2.0,
+    }
+
+    csv_path = tmp_path / "trials.csv"
+    csv_path.write_text("trial_id,sentence\nt1,hello world\nt2,good morning\n", encoding="utf-8")
+    assert run_mod.load_sentences(csv_path) == {"t1": "hello world", "t2": "good morning"}
+
+
+def test_select_trial_ids_full_and_quick() -> None:
+    ids = [f"d1_t{i}" for i in range(6)] + [f"d2_t{i}" for i in range(2)]
+    sessions = {tid: tid.split("_")[0] for tid in ids}
+
+    eval_all, ctx_all = run_mod.select_trial_ids(ids, sessions, per_day=None)
+    assert eval_all == ids
+    assert ctx_all == ids
+
+    eval_q, ctx_q = run_mod.select_trial_ids(ids, sessions, per_day=2, context_prefix=3)
+    assert eval_q == ["d1_t3", "d1_t4", "d2_t0", "d2_t1"]
+    assert ctx_q == ["d1_t0", "d1_t1", "d1_t2", "d1_t3", "d1_t4", "d2_t0", "d2_t1"]
+
+    with pytest.raises(ValueError, match="per_day must be positive"):
+        run_mod.select_trial_ids(ids, sessions, per_day=0)
+
+
+def test_ensure_release_asset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    existing = tmp_path / "best.pt"
+    existing.write_bytes(b"ok")
+    assert run_mod.ensure_release_asset(existing, "tag") is True
+
+    missing = tmp_path / "sub" / "best.pt"
+    assert run_mod.ensure_release_asset(missing, "tag", download=False) is False
+
+    monkeypatch.setattr(run_mod.shutil, "which", lambda _name: None)
+    assert run_mod.ensure_release_asset(missing, "tag", download=True) is False
+
+    monkeypatch.setattr(run_mod.shutil, "which", lambda _name: "gh")
+
+    def fake_ok(cmd, check=False):
+        missing.write_bytes(b"downloaded")
+        return SimpleNamespace(returncode=0)
+
+    assert run_mod.ensure_release_asset(missing, "tag", runner=fake_ok) is True
+
+    missing2 = tmp_path / "sub2" / "best.pt"
+    assert (
+        run_mod.ensure_release_asset(
+            missing2, "tag", runner=lambda cmd, check=False: SimpleNamespace(returncode=1)
+        )
+        is False
+    )
+
+
+def test_build_session_timeline(tmp_path: Path) -> None:
+    test_days = [{"session": "t15.2024.01.12", "n_trials": 2, "per": 0.05, "success": 0.95}]
+    fallback = run_mod.build_session_timeline(tmp_path / "missing.csv", test_days)
+    assert fallback[0]["split"] == "test"
+
+    splits = tmp_path / "splits.csv"
+    splits.write_text(
+        "trial_id,split_standard\n"
+        "t15.2023.08.11_b00_t000,train\n"
+        "t15.2023.08.11_b00_t001,excluded\n"
+        "t15.2023.12.08_b00_t000,val\n"
+        "t15.2024.01.12_b00_t000,test\n",
+        encoding="utf-8",
+    )
+    timeline = run_mod.build_session_timeline(splits, test_days)
+    assert [(r["session"], r["split"], r["per"]) for r in timeline] == [
+        ("t15.2023.08.11", "train", None),
+        ("t15.2023.12.08", "val", None),
+        ("t15.2024.01.12", "test", 0.05),
+    ]
+
+
+def test_per_day_breakdown_and_samples_and_reports() -> None:
+    records = [
+        {
+            "trial_id": "t1",
+            "session": "2024-01-12",
+            "reference": [1, 2, 3, 4],
+            "system_errors": 1,
+            "words": ["hi"],
+        },
+        {
+            "trial_id": "t2",
+            "session": "2024-01-12",
+            "reference": [1, 2],
+            "system_errors": 0,
+            "words": ["ok"],
+        },
+        {
+            "trial_id": "t3",
+            "session": "2024-01-14",
+            "reference": [],
+            "system_errors": 0,
+            "words": [],
+        },
+    ]
+    days = run_mod.per_day_breakdown(records, errors_key="system_errors")
+    assert len(days) == 2
+    assert days[0]["session"] == "2024-01-12"
+    assert days[0]["per"] == pytest.approx(1 / 6)
+    assert days[1]["per"] == 0.0
+
+    sentences = {"t1": "hi there", "t2": "ok", "t3": ""}
+    base_records = [{"trial_id": "t1", "reference": [1, 2, 3, 4], "errors": 2}]
+    samples = run_mod.collect_samples(records, sentences, baseline_records=base_records, count=2)
+    assert len(samples) == 2
+    assert samples[0]["predicted_sentence"] == "hi"
+    assert samples[0]["baseline_per"] == pytest.approx(0.5)
+    assert run_mod.collect_samples(records, sentences, count=0) == []
+
+    greedy_only = [{"trial_id": "t1", "session": "s1", "reference": [1, 2], "errors": 1}]
+    greedy_samples = run_mod.collect_samples(greedy_only, sentences, count=1)
+    assert greedy_samples[0]["predicted_sentence"] == "(greedy phonemes only)"
+
+    results = [
+        run_mod.ModelResult(
+            "Tomris-Hybrid (A1, D2 + LM)",
+            "D2",
+            5_314_883,
+            10,
+            40,
+            0.065,
+            0.935,
+            12.3,
+            "cuda",
+            wer=0.10,
+            is_main=True,
+        ),
+        run_mod.ModelResult(
+            "Tomris-Hybrid (A1, D0 greedy)", "D0", 5_314_883, 10, 40, 0.097, 0.903, 5.1, "cuda"
+        ),
+        run_mod.ModelResult("GRU (width 96)", "D0", 191_785, 10, 40, 0.488, 0.512, 1.2, "cuda"),
+    ]
+    text = run_mod.format_terminal_report(
+        results,
+        days,
+        samples,
+        device_label="CUDA (RTX 4060)",
+        mode_label="Quick",
+        skipped=["Tomris-Preview"],
+    )
+    assert "Tomris-Hybrid (A1, D2 + LM) *" in text
+    assert "* Tomris-Hybrid (A1, D2 + LM) —" in text
+    assert "93.50%" in text
+    assert "Day-State Encoder (DSE)" in text
+    assert "Skipped (checkpoint not found locally): Tomris-Preview" in text
+
+    html_doc = run_mod.render_html_report(
+        results, days, samples, device_label="CUDA (RTX 4060)", mode_label="Quick"
+    )
+    assert "Day-State Encoder (DSE)" in html_doc
+    assert "<!doctype html>" in html_doc
+    assert "Tomris-Hybrid" in html_doc
+    assert "MAIN" in html_doc
+
+
+def test_live_evaluators_and_lm_decode_on_synthetic_data(tmp_path: Path) -> None:
+    trials = [_make_trial(i, "t15.2024.01.12", seed=i) for i in range(2)]
+    dataset = _TinyDataset(trials)
+    ids = dataset.ids()
+
+    # 1. Baseline checkpoint evaluation
+    vocab = SessionVocabulary.from_sessions(["t15.2024.01.12"], unseen="dedicated")
+    scaler = SessionStandardizer().fit(trials)
+    base_cfg = ModelConfig(architecture="gru", hidden=16, layers=1)
+    base_model = PhonemeDecoder(base_cfg, len(vocab.sessions))
+    base_ckpt = tmp_path / "base.pt"
+    torch.save(
+        {
+            "format_version": 1,
+            "model_config": {
+                "architecture": base_cfg.architecture,
+                "hidden": base_cfg.hidden,
+                "layers": base_cfg.layers,
+                "dropout": base_cfg.dropout,
+                "session_dropout": base_cfg.session_dropout,
+                "array_gates": base_cfg.array_gates,
+                "multiscale": base_cfg.multiscale,
+            },
+            "vocabulary": vocab.to_json(),
+            "standardizer": scaler.to_json(),
+            "weights": base_model.state_dict(),
+        },
+        base_ckpt,
+    )
+    base_res, base_records = run_mod.evaluate_baseline_checkpoint(
+        run_mod.BaselineSpec("GRU-tiny", base_ckpt), dataset, ids, device="cpu"
+    )
+    assert base_res.n_trials == 2
+    assert len(base_records) == 2
+
+    # 2. Hybrid checkpoint evaluation
+    h_cfg = HybridConfig(
+        backbone="gru",
+        width=16,
+        stages=1,
+        patch_kernel=4,
+        patch_stride=2,
+        dse="none",
+        articulatory_head=False,
+        intermediate_ctc=False,
+        blank_calibration=False,
+    )
+    h_train = HybridTrainConfig(steps=1, eval_every=1, batch_size=2, bank_frames=4, eval_context=2)
+    g_scaler = GlobalStandardizer().fit(trials)
+    h_model = HybridDecoder(h_cfg)
+    h_ckpt = tmp_path / "hybrid.pt"
+    torch.save(
+        {
+            "format": "tomris-hybrid-1",
+            "articulatory_sha256": articulatory.TABLE_SHA256,
+            "model_config": {
+                "backbone": h_cfg.backbone,
+                "width": h_cfg.width,
+                "stages": h_cfg.stages,
+                "patch_kernel": h_cfg.patch_kernel,
+                "patch_stride": h_cfg.patch_stride,
+                "dse": h_cfg.dse,
+                "articulatory_head": h_cfg.articulatory_head,
+                "intermediate_ctc": h_cfg.intermediate_ctc,
+                "blank_calibration": h_cfg.blank_calibration,
+            },
+            "train_config": h_train.to_json(),
+            "vocabulary": vocab.to_json(),
+            "standardizer": g_scaler.to_json(),
+            "weights": h_model.state_dict(),
+            "ema_weights": h_model.state_dict(),
+            "step": 1,
+        },
+        h_ckpt,
+    )
+    h_res, h_records, posteriors = run_mod.evaluate_hybrid_checkpoint(
+        h_ckpt, dataset, ids, ids, device="cpu", keep_log_probs=True
+    )
+    assert h_res.n_trials == 2
+    assert set(posteriors) == set(ids)
+    assert posteriors[ids[0]].shape[-1] == N_CLASSES
+
+    # 3. D2 LM decoding
+    lm_path = tmp_path / "tiny-lm.json.gz"
+    NGramLM(3).fit([["hello"], ["hello", "world"]]).save(lm_path, {"source": "test"})
+    overrides_path = tmp_path / "cue-corrections.json"
+    overrides_path.write_text(json.dumps({"pronunciations": {}}), encoding="utf-8")
+    sentences = {tid: "hello" for tid in ids}
+    lm_res, decoded_rows = run_mod.decode_hybrid_lm(
+        h_records,
+        posteriors,
+        sentences,
+        lm_path,
+        overrides_path,
+        run_mod.FROZEN_D2_SETTINGS,
+        parameters=h_res.parameters,
+        workers=1,
+    )
+    assert lm_res.is_main is True
+    assert lm_res.wer is not None
+    assert len(decoded_rows) == 2
+
+
+def test_build_parser_defaults_and_flags() -> None:
+    parser = run_mod.build_parser()
+    args = parser.parse_args([])
+    assert args.quick is False
+    assert args.device == "auto"
+    assert args.no_lm is False
+    assert args.hybrid_only is False
+
+    args2 = parser.parse_args(["--quick", "--device", "cpu", "--no-lm", "--samples", "3"])
+    assert args2.quick is True
+    assert args2.device == "cpu"
+    assert args2.no_lm is True
+    assert args2.samples == 3

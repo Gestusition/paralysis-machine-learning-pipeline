@@ -144,6 +144,27 @@ python -m paralysis_pipeline.decode_eval --runs artifacts/repro-test-A1 --split 
 
 `--data` points at a fresh preparation (`python -m paralysis_pipeline.download --prepare artifacts/voice-source`); its split table must equal the frozen one. Test decoding is refused until the plan's `frozen_sha256` is set and verified against the canonical plan digest.
 
+### One-command live evaluation (`run`)
+
+With the virtual environment synced (`uv sync --locked`), run all trained models without
+retraining from the repository root on Windows, macOS, or Linux:
+
+```sh
+run                # Full 1,750-trial test split (Tomris-Hybrid A1 D0/D2 + available baselines)
+run --quick        # Fast demo mode: 5 trials per test day (30 trials total)
+run --no-lm        # Neural models only (skip FineWeb 3-gram LM beam search)
+run --hybrid-only  # Main final model (ft-hybrid-trainval-s0) only
+```
+
+If the virtual environment is not activated, invoke it via `uv run run`. `run` automatically
+selects the fastest available accelerator (**CUDA** on Windows/Linux NVIDIA GPUs, including
+auto-switching to `artifacts/.venv-gpu` when present; **Apple Silicon MPS** on macOS M-series;
+otherwise **CPU**), downloads missing GitHub Release assets (`model-ft-hybrid-trainval-s0`,
+`lm-fineweb-3gram`) via `gh` when needed, and prints the model comparison table, per-model
+technical novelties, the 37-day chronological T15 session table (scoring unseen `test` days only
+to prevent data leakage), and sample decoded sentences, while saving `artifacts/run-report/summary.json`
+and `artifacts/run-report/report.html`.
+
 Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
 [reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh
 preparation directory, baseline training, validation-only selection and final comparison, while
@@ -156,7 +177,7 @@ metadata, split assignments and experiment plans are versioned.
 
 | Team member | Responsibility | Modules / Deliverables | Status |
 |---|---|---|---|
-| **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, PR audit, bug fixes, and E2E verification | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py` | Completed; [verification](docs/team-verification.md) |
+| **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, one-command live runner (`run`), PR audit, bug fixes, and E2E verification | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, `run.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py`, `tests/test_run.py` | Completed; [verification](docs/team-verification.md) |
 | **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article & reporting module open |
 | **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs and all-model presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py`, `intervals.py` | Completed (2026 dataset with heavy additions from Kıraç); [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27) |
 
@@ -173,6 +194,7 @@ metadata, split assignments and experiment plans are versioned.
 - [x] Freeze and evaluate 21 checkpoints on identical test IDs; independently verify all 36,750 saved prediction records and paired intervals.
 - [x] Design the **Tomris-Hybrid** architecture (DSE, MGSM ladder, articulator-factored head, drift-calibrated blank) and its registered experimental/ablation plan.
 - [x] Audit PR #26, fix `masked_ctc` NaN gradients, enforce canonical `frozen_sha256` verification, fix ensemble `neural_per` and `lm_text` lexicon digest, and add unit & end-to-end CLI tests (`test_rescore.py`, `test_hybrid_e2e.py`).
+- [x] Implement the cross-platform one-command live evaluation CLI (`run` / `paralysis_pipeline.run`) with automatic CUDA / Apple Silicon MPS / CPU selection, release asset auto-download, per-model architectural novelty breakdown, 37-day chronological session timeline (leak-free test-only scoring), terminal + HTML/JSON reporting, and unit tests (`tests/test_run.py`).
 
 ### Arda: Tomris-Hybrid implementation, training, releases, article and reporting
 
