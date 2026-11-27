@@ -38,7 +38,6 @@ filterwarnings = ["error"]
 markers = [
     "integration: tests that exercise multiple pipeline components",
     "slow: expensive training or evaluation tests",
-    "network: talks to the real GitHub release (run with B2T25_LIVE=1)",
 ]
 
 [tool.coverage.run]
@@ -57,7 +56,7 @@ line-length = 100
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["datasets", "brain-to-text-25"]
+exclude = ["datasets"]
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]

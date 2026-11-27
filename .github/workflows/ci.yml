@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish validated package artifacts as a GitHub prerelease
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -80,13 +85,13 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --locked
-      - name: Set automatic development release version
+      - name: Set development release version when publishing
         id: version
         env:
-          MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          PUBLISH_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' }}
         run: |
           base_version=$(uv version --short)
-          if [ "$MAIN_PUSH" = "true" ]; then
+          if [ "$PUBLISH_RELEASE" = "true" ]; then
             uv version --frozen "${base_version}.dev${GITHUB_RUN_NUMBER}"
           fi
           echo "version=$(uv version --short)" >> "$GITHUB_OUTPUT"
@@ -135,7 +140,7 @@ jobs:
 
   release:
     name: Release
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main' }}
     needs: [ci, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10

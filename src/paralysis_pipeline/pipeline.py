@@ -1,7 +1,8 @@
 """Train/tune without test access; freeze a comparison before final test decoding.
 
-python -m paralysis_pipeline.pipeline train --config experiments/standard.json --out artifacts/run
-python -m paralysis_pipeline.pipeline compare --runs artifacts/run/gru artifacts/run/asg --out ...
+python -m paralysis_pipeline.pipeline train \
+    --config experiments/tomris-fusion-2026.json --out artifacts/run
+python -m paralysis_pipeline.pipeline compare --selection artifacts/run/selection.json --out ...
 """
 
 import argparse
@@ -147,8 +148,8 @@ def validate_experiment(
     if len(rates) != 1:
         raise ValueError("mixed input resolutions are not a controlled experiment")
     result = {
-        "dataset": getattr(dataset, "dataset_name", "b2t25"),
-        "version": getattr(dataset, "version", "data-v1"),
+        "dataset": getattr(dataset, "dataset_name", "compact"),
+        "version": getattr(dataset, "version", "unversioned"),
         "protocol": protocol,
         "splits_sha256": file_digest(splits),
         "metadata_sha256": file_digest(metadata),
@@ -529,10 +530,12 @@ def main(argv: list[str] | None = None) -> None:
     source.add_argument("--runs", type=Path, nargs="+")
     source.add_argument("--selection", type=Path, help="frozen validation selection.json")
     testing.add_argument("--controls", nargs="+", help="additional registered matched controls")
-    testing.add_argument("--data", type=Path, default=Path("datasets/b2t25/full"))
-    testing.add_argument("--splits", type=Path, default=Path("datasets/b2t25/splits/splits.csv"))
+    testing.add_argument("--data", type=Path, default=Path("datasets/voice2026/full"))
     testing.add_argument(
-        "--metadata", type=Path, default=Path("datasets/b2t25/metadata/trials.csv")
+        "--splits", type=Path, default=Path("datasets/voice2026/splits/splits.csv")
+    )
+    testing.add_argument(
+        "--metadata", type=Path, default=Path("datasets/voice2026/metadata/trials.csv")
     )
     testing.add_argument("--out", type=Path, required=True)
     testing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")

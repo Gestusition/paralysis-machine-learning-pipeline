@@ -10,16 +10,9 @@ import h5py
 import numpy as np
 import pytest
 
-from paralysis_pipeline import build, data
+from paralysis_pipeline import data
 from paralysis_pipeline.dataset import CompactDataset
 from paralysis_pipeline.preprocessing import SessionStandardizer, SessionVocabulary
-
-
-@pytest.fixture
-def built(raw_root: Path, blocks_csv: Path, tmp_path: Path) -> Path:
-    out = tmp_path / "b2t25"
-    build.build(raw_root, out, blocks_csv, mini_sessions=[])
-    return out
 
 
 @pytest.fixture

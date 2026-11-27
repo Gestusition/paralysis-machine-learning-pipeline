@@ -61,7 +61,10 @@ test evaluation are complete. Test results on the same 1,750 frozen test trials 
 | Tomris-Fusion | 50.8235% | 49.1765% | 237,201 | 3-seed mean, train-only, greedy CTC |
 | Tomris-Preview | 51.3039% | 48.6961% | 181,329 | 3-seed mean, train-only, greedy CTC |
 
-Lower PER is better (higher success = 1 - PER is better). On Track C (first 50 labelled trials
+Lower PER is better (higher success = 1 - PER is better). For Tomris-Hybrid A1 (D2), 95%
+bootstrap intervals on system PER are **6.07–7.04%** when resampling the 1,750 test trials and
+**3.80–9.54%** when resampling the 6 test days (success 92.96–93.93% and 90.46–96.20%); one seed,
+no retraining, so these cover test sampling only. On Track C (first 50 labelled trials
 per test day from `hybrid-s0`, evaluated on the remaining 1,450 test trials), Tomris-Hybrid
 reaches 16.20% system PER (83.80% success). The earlier train-only comparisons do not
 demonstrate accuracy superiority for Tomris-Preview or Tomris-Fusion and serve as the baseline
@@ -122,9 +125,14 @@ gh release download results-hybrid-test --repo Gestusition/paralysis-machine-lea
 **Prepare the 2026 neural data and reproduce the test number:**
 
 ```sh
-curl -L -C - -o t15_neural_data.zip https://datadryad.org/api/v2/files/4750565/download
-python -m paralysis_pipeline.voice --archive t15_neural_data.zip --out artifacts/voice-source --overrides datasets/voice2026/cue-corrections.json
+python -m paralysis_pipeline.download --dir artifacts --prepare artifacts/voice-source
 ```
+
+This streams `t15_neural_data.zip` (26 GB) from Dryad to `artifacts/`, resumes an interrupted
+download, and accepts it only if its size and SHA-256 match
+[`source.json`](datasets/voice2026/source.json). It then runs `voice.py` with the frozen cue
+corrections and fails unless the prepared files, metadata and split table equal the frozen
+digests. Without `--prepare` it only downloads and verifies.
 
 Unzip `tomris-hybrid-test-outputs.zip` in the project folder first (its paths start with
 `artifacts/`; it holds the frozen decoder settings), then run:
@@ -134,7 +142,7 @@ python -m paralysis_pipeline.hybrid_train evaluate --plan experiments/tomris-hyb
 python -m paralysis_pipeline.decode_eval --runs artifacts/repro-test-A1 --split test --lm-model artifacts/lm/fineweb-3gram.json.gz --settings-from artifacts/tomris-hybrid-decode/ft-proxy-holdout-fineweb/metrics.json --out artifacts/repro-decode-A1
 ```
 
-`--data` points at a fresh preparation (`python -m paralysis_pipeline.voice --out artifacts/voice-source ...`); its split table must equal the frozen one. Test decoding is refused until the plan's `frozen_sha256` is set and verified against the canonical plan digest.
+`--data` points at a fresh preparation (`python -m paralysis_pipeline.download --prepare artifacts/voice-source`); its split table must equal the frozen one. Test decoding is refused until the plan's `frozen_sha256` is set and verified against the canonical plan digest.
 
 Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
 [reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh
@@ -150,7 +158,7 @@ metadata, split assignments and experiment plans are versioned.
 |---|---|---|---|
 | **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, PR audit, bug fixes, and E2E verification | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py` | Completed; [verification](docs/team-verification.md) |
 | **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article & reporting module open |
-| **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs and all-model presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, cleanup & update tasks below | 2026 dataset completed (with heavy additions from Kıraç); cleanup & update tasks open |
+| **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs and all-model presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py`, `intervals.py` | Completed (2026 dataset with heavy additions from Kıraç); [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27) |
 
 ### Kıraç: architecture design, core models, pipeline and verification
 
@@ -190,20 +198,20 @@ Completed dataset & preprocessing work (with heavy additions from Kıraç):
 - [x] Cross-check all 8,489 trials and all four feature views independently against source MATLAB arrays.
 - [x] Cover acquisition, loading, preprocessing, splitting and 2026 integration with behavioral tests.
 
-Upcoming cleanup and update tasks (keep all 2026 models, including GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid, working for presentation comparisons):
+Completed cleanup and update tasks (keep all 2026 models, including GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid, working for presentation comparisons):
 
-- [ ] **Remove legacy 2025 (`b2t25`) dataset and unused modules:**
+- [x] **Remove legacy 2025 (`b2t25`) dataset and unused modules:**
   - Delete `datasets/b2t25/` (and `datasets/related-2026/` if no longer needed for the article).
   - Delete 2025-only modules and their tests: `download.py` (`test_download.py`, `test_download_live.py`), `build.py` (`test_build.py`), `raw.py` (`test_raw.py`), `supplementary.py` (`test_supplementary.py`), `scope.py` (`test_scope.py`), and optionally `related.py` (`test_related.py`). **Keep `representations.py`**, as it is imported by `pipeline.py` for the 2026 baseline models.
   - Remove legacy 2025 experiment plans: `experiments/standard.json`, `compaction.json`, `compaction-2025.json`, `raw-source.json`, `tomris-preview-2025.json`.
   - Update the single `b2t25` reference in `tests/test_dataset.py` to use `voice2026` or a synthetic fixture.
-- [ ] **Update dataset download tooling for `voice2026`:**
+- [x] **Update dataset download tooling for `voice2026`:**
   - Replace the legacy `b2t25` GitHub-release downloader with a verified Dryad download + SHA-256 check + `voice.py` preparation command for `t15_neural_data.zip` (`datasets/voice2026/source.json`), with unit tests.
-- [ ] **Add single-seed 95% bootstrap confidence intervals for Tomris-Hybrid (no retraining):**
+- [x] **Add single-seed 95% bootstrap confidence intervals for Tomris-Hybrid (no retraining):**
   - Compute trial-level (1,750 test trials) and session-level (6 test days) 95% bootstrap confidence intervals from Tomris-Hybrid `results-hybrid-test` (`decoded.jsonl`) and record them in `README.md` and `docs/tomris-hybrid-results.md`.
-- [ ] **Verify presentation comparison outputs:**
+- [x] **Verify presentation comparison outputs:** (test-ID and token equality checked from frozen ledgers; see [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27))
   - Confirm that the earlier 2026 models (GRU, Tomris-Preview, Tomris-Fusion) and Tomris-Hybrid can all be evaluated cleanly on the same `voice2026` test split and produce a unified comparison summary table.
-- [ ] **Pass full CI after cleanup:**
+- [x] **Pass full CI after cleanup:**
   - Ensure `uv run --frozen ruff check .`, `uv run --frozen ruff format --check .`, `uv run --frozen pytest --cov` (≥ 90% branch coverage), and `uv build --no-sources` all pass, then open a PR into `main`.
 
 ## Reporting handoff
@@ -277,13 +285,14 @@ Reports and package artifacts are retained for 14 days. No path filters skip the
 required workflow. Actions are pinned to commit SHAs; Dependabot checks Python and
 Action dependencies weekly.
 
-After successful validation of a push to `main`, the same workflow automatically
-publishes the exact validated wheel, source archive, and SHA-256 checksums as a
-GitHub prerelease. Versions are generated from the stable project version and the
-workflow run number, for example `0.1.0.dev12` / `v0.1.0.dev12`. Keep the version in
-`pyproject.toml` a stable base version. Re-running a workflow reuses its release tag.
-PRs and manual workflow runs never publish releases. No extra release secret is
-needed; only the release job receives `contents: write`.
+Pushes and merges to `main` do not publish GitHub Releases automatically. To publish
+the validated wheel, source archive, and SHA-256 checksums as a GitHub prerelease,
+trigger the `CI/CD` workflow manually (`workflow_dispatch`) on `main` with
+`publish_release` enabled. Versions are generated from the stable project version and
+the workflow run number, for example `0.1.0.dev12` / `v0.1.0.dev12`. Keep the version
+in `pyproject.toml` a stable base version. Re-running a workflow reuses its release tag.
+PRs and automatic pushes never publish releases. No extra release secret is needed;
+only the release job receives `contents: write`.
 
 Delivery currently means publishing Python package artifacts to GitHub Releases.
 Application/server deployment can be added when a runtime and destination exist.

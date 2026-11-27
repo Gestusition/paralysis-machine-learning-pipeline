@@ -5,7 +5,7 @@ of every trial. Feature and label arrays are read and validated per trial, when 
 or batch is requested. Memory therefore scales with the active batch and the bounded
 file-handle cache, not with the dataset::
 
-    with CompactDataset("datasets/b2t25/full", "datasets/b2t25/splits/splits.csv") as ds:
+    with CompactDataset("data/compact/full", "data/compact/splits/splits.csv") as ds:
         train_ids = ds.ids("train")                       # no features read yet
         vocab = SessionVocabulary.from_sessions(ds.sessions(train_ids))
         scaler = SessionStandardizer().fit(ds.iter_trials(train_ids))   # streaming
@@ -15,7 +15,7 @@ file-handle cache, not with the dataset::
 For multiple loader workers, pass the dataset to each worker. Pickling drops open
 handles, so every worker opens its own files with its own bounded cache.
 
-``python -m paralysis_pipeline.dataset`` runs this whole workflow on the downloaded data
+``python -m paralysis_pipeline.dataset`` runs this whole workflow on a compact dataset folder
 and prints the process's total peak resident memory after each stage.
 """
 
@@ -360,7 +360,7 @@ def run_workflow(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run and measure the lazy training handoff")
-    parser.add_argument("--root", type=Path, default=Path("datasets/b2t25"))
+    parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--max-open-files", type=int, default=4)
     parser.add_argument("--epochs", type=int, default=1)

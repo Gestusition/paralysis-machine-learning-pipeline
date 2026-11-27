@@ -76,13 +76,19 @@ part of the released inputs and is disclosed separately above.
 
 ## Reproduce
 
-Place the publisher's `t15_neural_data.zip` on disk. The public checkout includes
-frozen tables, so prepare into a fresh directory:
+Download, verify and prepare in one step. The public checkout includes frozen tables,
+so preparation goes into a fresh directory:
 
 ```powershell
 uv sync --locked
-uv run --frozen python -m paralysis_pipeline.voice --archive 'C:\path\t15_neural_data.zip' --out artifacts/voice-source-new --overrides datasets/voice2026/cue-corrections.json
+uv run --frozen python -m paralysis_pipeline.download --dir artifacts --prepare artifacts/voice-source-new
 ```
+
+The downloader takes the Dryad file id, size and SHA-256 from `source.json`, resumes an
+interrupted `.part` download, and refuses a prepared directory whose session files,
+metadata or split table differ from the frozen digests. If the archive is already on
+disk, run `python -m paralysis_pipeline.voice --archive <zip> --out <fresh dir>
+--overrides datasets/voice2026/cue-corrections.json` directly.
 
 Preparation verifies the archive, checks participant/session/bin metadata and array
 shapes, builds all views, and records source-file, metadata and split hashes. Existing
