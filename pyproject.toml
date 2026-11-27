@@ -19,6 +19,9 @@ dependencies = [
 [project.optional-dependencies]
 training = ["torch==2.15.0", "filelock>=4,<5"]
 
+[project.scripts]
+run = "paralysis_pipeline.run:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.3,<10",
