@@ -2,9 +2,11 @@
 
 Offline attempted-speech decoding from intracortical recordings of a participant
 with paralysis and possible neuralink. The main study uses the **T15 neural-data release published on
-2026-05-08**: 37 sessions and 8,489 trials. Fresh GRU, Tomris-Preview and
-Tomris-Fusion decoders train on these data; the publisher's pretrained voice models
-are not used. This is BrainGate research data, not data from a Neuralink device. The latest model, **Tomris-Hybrid**, reaches **93.45% test success** (system PER 6.55%, track A1). Model, files and instructions: [release `tomris-hybrid-final`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/tomris-hybrid-final); details below.
+2026-05-08**: 37 sessions and 8,489 trials. Fresh GRU, Tomris-Preview, Tomris-Fusion and
+Tomris-Hybrid decoders train on these data; the publisher's pretrained voice models
+are not used. This is BrainGate research data, not data from a Neuralink device. The latest model,
+**Tomris-Hybrid**, reaches **93.45% test success** (system PER 6.55%, track A1). Model, files and
+instructions: [release `tomris-hybrid-final`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/tomris-hybrid-final); details below.
 
 The instructor's requirement applies to **dataset publication year**, minimum 2025
 and preferably 2026. The neural archive first appeared in the May 2026 Dryad version;
@@ -15,8 +17,9 @@ the associated paper is from 2025 and recordings are from 2023–2024. See the
 
 ## Main dataset and experiment
 
-The complete 26,158,469,306-byte archive matches the pinned SHA-256. Preparation
-imports only the released neural MATLAB features and sentence cues, builds float20,
+The complete 26,158,469,306-byte archive (`t15_neural_data.zip`, Dryad DOI `10.5061/dryad.2280gb64f`)
+matches the pinned SHA-256 in [`datasets/voice2026/source.json`](datasets/voice2026/source.json).
+Preparation imports only the released neural MATLAB features and sentence cues, builds float20,
 float80, int8_20 and int8_80 views, and preserves original cue text. An independent
 audit compared every source trial with all four views.
 
@@ -36,16 +39,17 @@ Our normalization and session vocabulary fit only training. Unknown days use poo
 training statistics and an identity session adapter. The publisher's preceding
 causal normalization/smoothing is disclosed in the dataset guide.
 
-The registered experiments are:
+The registered 2026 experiments are:
 
 | Plan | Purpose |
 |---|---|
+| [tomris-hybrid-2026.json](experiments/tomris-hybrid-2026.json) | Tomris-Hybrid (DSE, MGSM ladder, articulator-factored head, drift-calibrated blank), parameter-matched GRU control, ablations, and frozen train+val test protocol |
 | [tomris-fusion-2026.json](experiments/tomris-fusion-2026.json) | Three-seed, validation-tuned Tomris-Fusion versus a GRU with similar parameter count; gate/scale ablations |
 | [tomris-2026.json](experiments/tomris-2026.json) | Original causal TCN hypothesis versus width-96 GRU; gate/scale ablations |
 | [compaction-2026.json](experiments/compaction-2026.json) | Fresh GRU on float20, int8_20 and int8_80 with identical trial assignments |
 
-All **31 registered training runs** are complete. Validation-tuned three-seed means
-on the same test set are:
+All **31 earlier registered 2026 training runs** are complete. Validation-tuned three-seed means
+on the same 1,750 test trials are:
 
 | Model | Mean test PER | Parameters |
 |---|---:|---:|
@@ -54,20 +58,18 @@ on the same test set are:
 | GRU, width 96 (TCN control) | 48.8670% | 191,785 |
 | Tomris-Preview | 51.3039% | 181,329 |
 
-Lower PER is better. These comparisons do not demonstrate accuracy superiority
-for Tomris. [Measured results and limits](docs/tomris-2026-results.md) include
+Lower PER is better. These earlier comparisons do not demonstrate accuracy superiority
+for Tomris and serve as the baseline comparison for Tomris-Hybrid.
+[Measured results and limits](docs/tomris-2026-results.md) include
 all seeds, matched ablations, representation results and paired session intervals.
 
 ### Tomris-Hybrid
 
-**New team member?** Start with the step-by-step Windows setup guide
-[docs/tomris-hybrid-kurulum.md](docs/tomris-hybrid-kurulum.md) (Turkish): what to install,
-which data file to download, how to prepare it and where the trained models are.
-
-[Tomris-Hybrid](docs/tomris-hybrid-design.md) targets **success = 1 − corpus PER ≥ 90%**
-(PER ≤ 10%) on the same 1,750 test IDs. It responds to the measured failure profile:
-training-day PER is ~7%, but unseen, drifting days reach ~41–49% with rising deletions.
-Its four proposed mechanisms are:
+[Tomris-Hybrid](docs/tomris-hybrid-design.md) — **designed and planned by Kıraç, and
+implemented and trained on the `tomris-hybrid-stage1` branch by Arda** — targets
+**success = 1 − corpus PER ≥ 90%** (PER ≤ 10%) on the same 1,750 test IDs. It responds
+to the measured failure profile: training-day PER is ~7%, but unseen, drifting days
+reach ~41–49% with rising deletions. Its four proposed mechanisms are:
 
 1. **Day-State Encoder:** an amortized day adapter (FiLM + rank-4 group remapping),
    inferred from unlabelled features of earlier same-day trials and trained with
@@ -97,7 +99,7 @@ caveats: [results](docs/tomris-hybrid-results.md).
 **Everything in one place:** the release page
 [`tomris-hybrid-final`](https://github.com/Gestusition/paralysis-machine-learning-pipeline/releases/tag/tomris-hybrid-final)
 (Releases → Latest on the repository front page) holds the final model, the LM, the test
-outputs and step-by-step instructions in Turkish.
+outputs and step-by-step instructions.
 
 **Download the trained model without training** (needs read access to this repository and
 the [GitHub CLI](https://cli.github.com/)):
@@ -115,16 +117,22 @@ gh release download results-hybrid-test --repo Gestusition/paralysis-machine-lea
 | `results-hybrid-test` | test outputs; the numbers can be recomputed without a GPU | `7434323c…e7b7` |
 | `model-hybrid-s0`, `model-s1-gru-recipe-s0` | earlier models, kept unchanged | see [results](docs/tomris-hybrid-results.md#sharing-the-checkpoint) |
 
-Reproduce the test number from the downloaded model (needs the prepared data,
-see the [setup guide](docs/tomris-hybrid-kurulum.md)); unzip `tomris-hybrid-test-outputs.zip`
-in the project folder first (its paths start with `artifacts/`); it holds the frozen decoder settings:
+**Prepare the 2026 neural data and reproduce the test number:**
+
+```sh
+curl -L -C - -o t15_neural_data.zip https://datadryad.org/api/v2/files/4750565/download
+python -m paralysis_pipeline.voice --archive t15_neural_data.zip --out artifacts/voice-source --overrides datasets/voice2026/cue-corrections.json
+```
+
+Unzip `tomris-hybrid-test-outputs.zip` in the project folder first (its paths start with
+`artifacts/`; it holds the frozen decoder settings), then run:
 
 ```sh
 python -m paralysis_pipeline.hybrid_train evaluate --plan experiments/tomris-hybrid-2026.json --checkpoint artifacts/tomris-hybrid-ft/ft-hybrid-trainval-s0/best.pt --split test --track A1 --out artifacts/repro-test-A1 --data artifacts/voice-source/full --device cuda
 python -m paralysis_pipeline.decode_eval --runs artifacts/repro-test-A1 --split test --lm-model artifacts/lm/fineweb-3gram.json.gz --settings-from artifacts/tomris-hybrid-decode/ft-proxy-holdout-fineweb/metrics.json --out artifacts/repro-decode-A1
 ```
 
-`--data` points at a fresh preparation (`python -m paralysis_pipeline.voice --out artifacts/voice-source ...`); its split table must equal the frozen one. Test decoding is refused until the plan's `frozen_sha256` is set.
+`--data` points at a fresh preparation (`python -m paralysis_pipeline.voice --out artifacts/voice-source ...`); its split table must equal the frozen one. Test decoding is refused until the plan's `frozen_sha256` is set and verified against the canonical plan digest.
 
 Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
 [reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh
@@ -134,13 +142,13 @@ metadata, split assignments and experiment plans are versioned.
 
 ## Team responsibilities
 
-| Team member | Responsibility | Modules | Status |
+| Team member | Responsibility | Modules / Deliverables | Status |
 |---|---|---|---|
-| **Kıraç** | Model development, evaluation and pipeline integration | `model.py`, `train.py`, `evaluate.py`, `pipeline.py` | Completed; [verification](docs/team-verification.md) |
-| **Davut** | Dataset discovery, preparation, splitting and validation | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py` | Completed with heavily Kıraç's additions; 2026 source integrated and independently audited; [dataset guide](datasets/voice2026/README.md) |
-| **Arda** | Article writing, a small results-reporting module and existing CI maintenance | `reporting.py`, `.github/workflows/ci.yml` | Open |
+| **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, PR audit, bug fixes, and E2E verification | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py` | Completed; [verification](docs/team-verification.md) |
+| **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article & reporting module open |
+| **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, bootstrap CIs and presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, cleanup & update tasks below | 2026 dataset completed (with heavy additions from Kıraç); cleanup & update tasks open |
 
-### Kıraç: models and pipeline
+### Kıraç: architecture design, core models, pipeline and verification
 
 - [x] Implement fresh GRU, Tomris-Preview and Tomris-Fusion decoders for real 2026-release data.
 - [x] Register three seeds and equal learning-rate budgets; choose checkpoints and rates using validation corpus PER only.
@@ -151,13 +159,22 @@ metadata, split assignments and experiment plans are versioned.
 - [x] Verify bitwise-identical CUDA interrupted-run recovery for GRU, Tomris and Fusion.
 - [x] Train controlled gate/scale ablations and register matched full controls; compare representations at one fixed budget.
 - [x] Freeze and evaluate 21 checkpoints on identical test IDs; independently verify all 36,750 saved prediction records and paired intervals.
+- [x] Design the **Tomris-Hybrid** architecture (DSE, MGSM ladder, articulator-factored head, drift-calibrated blank) and its registered experimental/ablation plan.
+- [x] Audit PR #26, fix `masked_ctc` NaN gradients, enforce canonical `frozen_sha256` verification, fix ensemble `neural_per` and `lm_text` lexicon digest, and add unit & end-to-end CLI tests (`test_rescore.py`, `test_hybrid_e2e.py`).
 
-Tomris-Fusion combines physical array/type weighting, session adaptation, causal
-multiscale convolution and a unidirectional GRU memory layer. The control has 240,809
-parameters versus Fusion's 237,201. These are known components; scientific novelty,
-superiority and clinical benefits require evidence beyond an architecture name.
+### Arda: Tomris-Hybrid implementation, training, releases, article and reporting
 
-### Davut: dataset and preprocessing
+- [x] Implement the `tomris-hybrid-stage1` branch (`hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`) following Kıraç's Tomris-Hybrid design and plan.
+- [x] Train `s1-gru-recipe-s0`, `hybrid-s0`, proxy fine-tune runs, and the final `ft-hybrid-trainval-s0` model on GPU.
+- [x] Build the leak-filtered FineWeb 3-gram LM (`lm-fineweb-3gram`) and run the single frozen test decoding for tracks A1 (**93.45% success / 6.55% system PER**) and C (83.80%).
+- [x] Publish trained checkpoints, LM, and test outputs on GitHub Releases and record the results log (`docs/tomris-hybrid-results.md`).
+- [ ] Write the article using the team's methodology and verified experiment results.
+- [ ] Implement a small reporting module (`reporting.py`) that reads evaluation outputs and generates model comparison tables and charts for the article, with focused tests.
+- [ ] Maintain the existing CI workflow and keep documented verification commands up to date.
+
+### Davut: dataset, legacy cleanup and pipeline updates
+
+Completed dataset & preprocessing work (with heavy additions from Kıraç):
 
 - [x] Select an eligible 2026 neural-data release and document publisher version, first-release date, CC0 license, size, hash and limitations.
 - [x] Verify the complete source archive before conversion; never load published model weights.
@@ -168,52 +185,37 @@ superiority and clinical benefits require evidence beyond an architecture name.
 - [x] Provide bounded, split-aware loading and reject malformed schemas, inconsistent identities and changed input/split hashes.
 - [x] Cross-check all 8,489 trials and all four feature views independently against source MATLAB arrays.
 - [x] Cover acquisition, loading, preprocessing, splitting and 2026 integration with behavioral tests.
-- [x] Preserve and audit the earlier 45-session Brain-to-Text release and checksum-verified supplementary conversions.
 
-## Earlier evidence and reporting handoff
+Upcoming cleanup and update tasks (keep all 2026 models — GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid — working for presentation comparisons):
 
-The [Brain-to-Text '25 data](datasets/b2t25/README.md),
-[2025-recording pilot](docs/tomris-2025-results.md), and
-[earlier development experiment](docs/experiment-results.md) remain historical
-evidence under their original scopes. Their inputs, splits and completed artifacts
-are preserved. Published baseline numbers and patient-use supplementary tables
-describe their source studies; they do not measure this decoder's clinical benefit.
-The [2026 source review](datasets/related-2026/README.md) distinguishes the trained
-T15 source from the untrained T17 alternative.
+- [ ] **Remove legacy 2025 (`b2t25`) dataset and unused modules:**
+  - Delete `datasets/b2t25/` (and `datasets/related-2026/` if no longer needed for the article).
+  - Delete 2025-only modules and their tests: `download.py` (`test_download.py`, `test_download_live.py`), `build.py` (`test_build.py`), `raw.py` (`test_raw.py`), `supplementary.py` (`test_supplementary.py`), `scope.py` (`test_scope.py`), and optionally `related.py` (`test_related.py`). **Keep `representations.py`** — it is imported by `pipeline.py` for the 2026 baseline models.
+  - Remove legacy 2025 experiment plans: `experiments/standard.json`, `compaction.json`, `compaction-2025.json`, `raw-source.json`, `tomris-preview-2025.json`.
+  - Update the single `b2t25` reference in `tests/test_dataset.py` to use `voice2026` or a synthetic fixture.
+- [ ] **Update dataset download tooling for `voice2026`:**
+  - Replace the legacy `b2t25` GitHub-release downloader with a verified Dryad download + SHA-256 check + `voice.py` preparation command for `t15_neural_data.zip` (`datasets/voice2026/source.json`), with unit tests.
+- [ ] **Add single-seed 95% bootstrap confidence intervals (no retraining):**
+  - Compute trial-level (1,750 test trials) and session-level (6 test days) 95% bootstrap confidence intervals from `results-hybrid-test` (`decoded.jsonl`) and record them in `README.md` and `docs/tomris-hybrid-results.md`.
+- [ ] **Verify presentation comparison outputs:**
+  - Confirm that the earlier 2026 models (GRU, Tomris-Preview, Tomris-Fusion) and Tomris-Hybrid can all be evaluated cleanly on the same `voice2026` test split and produce a unified comparison summary table.
+- [ ] **Pass full CI after cleanup:**
+  - Ensure `uv run --frozen ruff check .`, `uv run --frozen ruff format --check .`, `uv run --frozen pytest --cov` (≥ 90% branch coverage), and `uv build --no-sources` all pass, then open a PR into `main`.
+
+## Reporting handoff
 
 | Reporting input | Location |
 |---|---|
 | Main source, license, feature layout and label rules | `datasets/voice2026/README.md`, `manifest.json`, `source.json`, `cue-corrections.json` |
 | Trial identity, source cue, canonical cue, session and implant day | `datasets/voice2026/metadata/trials.csv` |
 | Frozen assignments | `datasets/voice2026/splits/splits.csv` |
-| Model settings and evaluation contract | `experiments/*2026.json`, `docs/model-2026-method.md` |
-| Local experiment evidence | `artifacts/voice-2026-{primary,fusion,compaction}/` and corresponding `-final/` directories |
-| Historical patient-use and published online results | `datasets/b2t25/supplementary/`; source-study evidence only |
+| Model settings and evaluation contract | `experiments/*2026.json`, `docs/model-2026-method.md`, `docs/tomris-hybrid-design.md` |
+| Measured results | `docs/tomris-2026-results.md`, `docs/tomris-hybrid-results.md` |
+| Local experiment evidence | `artifacts/voice-2026-{primary,fusion,compaction}/`, `artifacts/tomris-hybrid*` |
 
 Evaluation JSONL carries `trial_id`, session, reference, hypothesis and edit counts,
-so Arda can join predictions to metadata. Checkpoint hashes, selection hashes and
+so reporting scripts can join predictions to metadata. Checkpoint hashes, selection hashes and
 test membership are frozen in each comparison ledger.
-
-### Arda  Article and reporting
-
-- Write the article using the team's methodology and verified experiment results.
-- Implement a small module that reads evaluation outputs.
-- Generate model comparison tables and charts for the article.
-- Maintain the existing CI workflow and keep documented verification commands up to date.
-- Write focused tests for the reporting module.
-
-What you need from the dataset layer:
-
-| Need | Where |
-|---|---|
-| Dataset description, citation, license, limitations | `datasets/b2t25/README.md` |
-| Data section numbers (sessions, trials, hours, corpora, timeline) | `metadata/sessions.csv`, `metadata/trials.csv` |
-| Electrode arrays and feature types (methods figure) | `metadata/feature_layout.csv` |
-| Split sizes and leakage controls (methodology) | `datasets/b2t25/README.md` → *Splits* |
-| Decoding performance versus post-implant day (published baseline, external reference with disclosed overlap) | `metadata/baseline_per_session.csv` joined with `metadata/sessions.csv` |
-| Compaction effects and evaluation rules (methods, limitations) | dataset README, *Compaction effects* and *Evaluation contract* |
-| Real-world patient benefit (daily use hours, words per minute, the participant's own ratings) | `supplementary/personal_use_days.csv`, `supplementary/personal_use_sentences.csv` |
-| Real-time decoding accuracy over time (online WER/PER per day) | `supplementary/copy_task_online_days.csv`, `supplementary/copy_task_online.csv` |
 
 ### Shared agreements
 
