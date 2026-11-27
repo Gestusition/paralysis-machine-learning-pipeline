@@ -97,6 +97,7 @@ def test_load_runs_averages_and_validates(tmp_path):
     write_run(tmp_path / "b", {"v2": second}, {"v2": reference})
     records, averaged = load_runs([tmp_path / "a", tmp_path / "b"])
     assert records[0]["trial_id"] == "v2"
+    assert records[0]["errors"] == 0
     np.testing.assert_allclose(np.exp(averaged["v2"]).sum(-1), 1, rtol=1e-6)
     np.testing.assert_allclose(averaged["v2"], log_softmax((first + second) / 2), rtol=1e-6)
     write_run(tmp_path / "c", {"v2": first[:-1]}, {"v2": reference})

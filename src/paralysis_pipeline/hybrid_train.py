@@ -168,8 +168,8 @@ class ContextBank:
                 self.trials[tid] = replace(trial, features=trial.features.astype(np.float16))
             info = dataset.info(tid)
             self.session[tid] = info.session
-            by_session.setdefault(info.session, []).append((info.trial, tid))
-        self.day_trials = {s: [t for _, t in sorted(v)] for s, v in by_session.items()}
+            by_session.setdefault(info.session, []).append((info.block, info.trial, tid))
+        self.day_trials = {s: [t for _, _, t in sorted(v)] for s, v in by_session.items()}
         for trials in self.day_trials.values():
             for position, tid in enumerate(trials):
                 self.order[tid] = position
@@ -327,16 +327,17 @@ def masked_ctc(logits: Tensor, labels: Tensor, lengths: Tensor, label_lengths: T
     feasible = lengths >= label_lengths + repeats
     if not feasible.any():
         return logits.sum() * 0
+    keep = feasible.to(logits.device)
     losses = torch.nn.functional.ctc_loss(
-        logits.log_softmax(-1).transpose(0, 1).cpu(),
-        labels,
-        lengths,
-        label_lengths,
+        logits[keep].log_softmax(-1).transpose(0, 1).cpu(),
+        labels[feasible],
+        lengths[feasible],
+        label_lengths[feasible],
         blank=0,
         reduction="none",
         zero_infinity=False,
     )
-    return (losses[feasible] / label_lengths[feasible]).mean()
+    return (losses / label_lengths[feasible]).mean()
 
 
 def info_nce(first: Tensor, second: Tensor, valid: Tensor, tau: float) -> Tensor:
@@ -694,6 +695,22 @@ def train_hybrid(
     return summary
 
 
+def plan_digest(plan: dict) -> str:
+    """Canonical SHA-256 of an experiment plan with ``frozen_sha256`` cleared."""
+    canonical = json.dumps(plan | {"frozen_sha256": None}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def verify_frozen_plan(plan: dict) -> None:
+    """Require ``frozen_sha256`` to be set and match the canonical plan digest."""
+    recorded = plan.get("frozen_sha256")
+    if not recorded:
+        raise ValueError("freeze the plan (frozen_sha256) before decoding the test split")
+    expected = plan_digest(plan)
+    if recorded != expected:
+        raise ValueError(f"plan frozen_sha256 {recorded} does not match content digest {expected}")
+
+
 def load_plan(path: Path) -> dict:
     plan = json.loads(path.read_text(encoding="utf-8"))
     names = [run["name"] for run in plan["runs"]]
@@ -787,8 +804,11 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
         )
         print(json.dumps(summary, indent=2))
         return
-    if args.split == "test" and not plan.get("frozen_sha256"):
-        raise SystemExit("freeze the plan (frozen_sha256) before decoding the test split")
+    if args.split == "test":
+        try:
+            verify_frozen_plan(plan)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
     if args.out.exists():
         raise SystemExit(f"{args.out} already exists; choose a fresh evaluation directory")
     model, vocabulary, standardizer, payload = load_hybrid(args.checkpoint, args.device)

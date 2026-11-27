@@ -44,6 +44,7 @@ from paralysis_pipeline.hybrid_train import (
     seed_everything,
     train_hybrid,
     training_batch,
+    verify_frozen_plan,
 )
 from paralysis_pipeline.preprocessing import GlobalStandardizer, SessionVocabulary
 
@@ -328,6 +329,9 @@ def test_masked_ctc_skips_infeasible_and_info_nce_edge_cases():
     labels = torch.tensor([[1, 1, 1], [1, 2, 0]])
     loss = masked_ctc(logits, labels, torch.tensor([3, 3]), torch.tensor([3, 2]))
     assert torch.isfinite(loss)
+    loss.backward()
+    assert logits.grad is not None and torch.isfinite(logits.grad).all()
+    assert torch.equal(logits.grad[0], torch.zeros_like(logits.grad[0]))
     zero = masked_ctc(logits[:1], labels[:1], torch.tensor([3]), torch.tensor([3]))
     assert float(zero.detach()) == 0
     a = torch.randn(3, 4)
@@ -518,6 +522,11 @@ def test_registered_plan_is_valid(tmp_path):
     path.write_text(json.dumps(bad))
     with pytest.raises(ValueError, match="partitions"):
         load_plan(path)
+    verify_frozen_plan(plan)
+    with pytest.raises(ValueError, match="freeze"):
+        verify_frozen_plan(dict(plan, frozen_sha256=None))
+    with pytest.raises(ValueError, match="does not match"):
+        verify_frozen_plan(dict(plan, name="tampered"))
 
 
 # --- Track C few-shot calibration ---

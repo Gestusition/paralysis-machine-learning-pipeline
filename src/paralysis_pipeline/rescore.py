@@ -27,6 +27,7 @@ import numpy as np
 from paralysis_pipeline import decode_eval
 from paralysis_pipeline.decode import lexicon_nbest, words_to_phonemes
 from paralysis_pipeline.evaluate import edit_counts
+from paralysis_pipeline.hybrid_train import verify_frozen_plan
 
 FORMATS = ("plain", "sentence")
 GRID = {
@@ -275,8 +276,10 @@ def _read_jsonl(path: Path) -> list[dict]:
 def _check_test(args) -> None:
     if args.split == "test":
         plan = json.loads(args.plan.read_text(encoding="utf-8"))
-        if not plan.get("frozen_sha256"):
-            raise SystemExit("freeze the plan (frozen_sha256) before decoding the test split")
+        try:
+            verify_frozen_plan(plan)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
 
 
 def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wiring

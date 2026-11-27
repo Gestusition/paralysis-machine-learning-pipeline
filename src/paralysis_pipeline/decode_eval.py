@@ -24,6 +24,7 @@ from pathlib import Path
 import cmudict
 import numpy as np
 
+from paralysis_pipeline.data import BLANK_ID
 from paralysis_pipeline.decode import (
     Lexicon,
     NGramLM,
@@ -33,12 +34,24 @@ from paralysis_pipeline.decode import (
     prefix_beam_search,
 )
 from paralysis_pipeline.evaluate import edit_counts
+from paralysis_pipeline.hybrid_train import verify_frozen_plan
 
 GRID = {
     "blank_penalty": (0.0, 0.5, 1.0, 1.5),
     "lm_weight": (0.3, 0.6, 1.0, 1.5),
     "word_bonus": (0.0, 1.0, 2.0),
 }
+
+
+def _greedy_collapse(log_probs: np.ndarray) -> list[int]:
+    """CTC greedy collapse of a single trial's (time, classes) log-posteriors."""
+    collapsed: list[int] = []
+    previous = -1
+    for token in log_probs.argmax(-1).tolist():
+        if token != previous and token != BLANK_ID:
+            collapsed.append(token)
+        previous = token
+    return collapsed
 
 
 def load_runs(directories: Sequence[Path]) -> tuple[list[dict], dict[str, np.ndarray]]:
@@ -64,13 +77,20 @@ def load_runs(directories: Sequence[Path]) -> tuple[list[dict], dict[str, np.nda
         members.append(posteriors)
     assert records is not None
     averaged = {}
+    out_records = []
     for record in records:
         tid = record["trial_id"]
         stack = [m[tid] for m in members]
         if len({a.shape for a in stack}) != 1:
             raise ValueError(f"{tid}: ensemble members have different frame counts")
         averaged[tid] = log_softmax(np.mean(stack, axis=0))
-    return records, averaged
+        if len(members) > 1:
+            hyp = _greedy_collapse(averaged[tid])
+            counts = edit_counts(record["reference"], hyp)
+            out_records.append(record | {"hypothesis": hyp, **counts})
+        else:
+            out_records.append(record)
+    return out_records, averaged
 
 
 def read_tables(metadata: Path, splits: Path) -> tuple[dict[str, str], dict[str, str]]:
@@ -265,8 +285,12 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
         raise SystemExit(f"{args.out} already exists; choose a fresh output directory")
     if args.split == "test":
         plan = json.loads(args.plan.read_text(encoding="utf-8"))
-        if not plan.get("frozen_sha256") or args.settings_from is None:
-            raise SystemExit("test decoding needs a frozen plan and --settings-from validation")
+        try:
+            verify_frozen_plan(plan)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        if args.settings_from is None:
+            raise SystemExit("test decoding needs --settings-from validation")
     records, posteriors = load_runs(args.runs)
     sentences, assignment = read_tables(args.metadata, args.splits)
     if {assignment.get(r["trial_id"]) for r in records} != {args.split}:

@@ -37,6 +37,7 @@ from paralysis_pipeline.hybrid_train import (
     hybrid_loss,
     load_hybrid,
     load_plan,
+    verify_frozen_plan,
 )
 
 ADAPTED = ("day_encoder", "adapter", "final_norm", "articulator", "residual_head", "head",
@@ -211,8 +212,11 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args(argv)
     plan = load_plan(args.plan)
-    if args.split == "test" and not plan.get("frozen_sha256"):
-        raise SystemExit("freeze the plan (frozen_sha256) before decoding the test split")
+    if args.split == "test":
+        try:
+            verify_frozen_plan(plan)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
     if args.out.exists():
         raise SystemExit(f"{args.out} already exists; choose a fresh output directory")
     config = CalibrationConfig(
