@@ -452,3 +452,22 @@ def test_final_rejects_altered_checkpoint_weights_before_test_reads(experiment, 
             tmp_path / "rejected-final",
         )
     assert not (tmp_path / "rejected-final").exists()
+
+
+def test_recording_sessions_scope_by_acquisition_date(experiment, tmp_path):
+    _, config = experiment
+    assert pipeline.recording_sessions({"sessions": ["t15.2024.03.08"]}) == ["t15.2024.03.08"]
+    plan = {"metadata": config["metadata"], "recording_min_date": "2024-01-01"}
+    assert pipeline.recording_sessions(plan) == ["t15.2024.03.08", "t15.2025.03.14"]
+    assert pipeline.recording_sessions(plan | {"sessions": ["t15.2025.03.14"]}) == [
+        "t15.2025.03.14"
+    ]
+    with pytest.raises(ValueError, match="violate"):
+        pipeline.recording_sessions(plan | {"sessions": ["t15.2023.08.13"]})
+    with pytest.raises(ValueError, match="no sessions"):
+        pipeline.recording_sessions(plan | {"recording_min_date": "2030-01-01"})
+    lines = Path(config["metadata"]).read_text().splitlines()
+    shifted = tmp_path / "shifted.csv"
+    shifted.write_text("\n".join([lines[0], lines[1].replace("2023-08-13", "2023-08-14")]))
+    with pytest.raises(ValueError, match="recording date differs"):
+        pipeline.recording_sessions(plan | {"metadata": str(shifted)})

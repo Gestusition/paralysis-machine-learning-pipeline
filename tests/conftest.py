@@ -1,14 +1,21 @@
-"""Synthetic fixtures that mimic the raw Brain-to-Text '25 HDF5 layout."""
+"""Synthetic fixtures: raw per-trial HDF5 sessions and their compact 80 ms form."""
 
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
+import json
+import zipfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import h5py
 import numpy as np
 import pytest
+from scipy.io import savemat
 
+from paralysis_pipeline import data, split
 from paralysis_pipeline.data import N_FEATURES
 
 # (block, trial, sentence or None, n_time_steps)
@@ -60,37 +67,40 @@ def raw_root(tmp_path: Path) -> Path:
     return root
 
 
+def build_compact(raw_root: Path, out: Path) -> Path:
+    """Write a synthetic compact dataset (80 ms int8 files, trial metadata and splits)."""
+    rows, refs = [], []
+    for session, trials in data.iter_raw_sessions(raw_root, ["train", "val"]):
+        data.write_compact_session(trials, out / "full" / f"{session}.h5", bin_factor=4, scale=10.0)
+        for trial in trials:
+            rows.append(
+                {
+                    "trial_id": trial.trial_id,
+                    "session": trial.session,
+                    "date": data.session_date(trial.session).isoformat(),
+                    "block": trial.block,
+                    "source_split": trial.source_split,
+                    "sentence": trial.sentence,
+                }
+            )
+            refs.append(split.TrialRef.from_trial(trial))
+    _write_csv(out / "metadata" / "trials.csv", rows)
+    _write_csv(out / "splits" / "splits.csv", split.split_table(refs))
+    return out
+
+
+def _write_csv(path: Path, rows: Sequence[dict[str, object]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 @pytest.fixture
-def blocks_csv(tmp_path: Path) -> Path:
-    path = tmp_path / "blocks.csv"
-    lines = ["Date,Post-implant day,Block number,Number of sentences,Corpus,Split"]
-    for date, day in (("2023-08-13", 27), ("2024-03-08", 235), ("2025-03-14", 606)):
-        lines += [f"{date},{day},{block},4,Switchboard,Train" for block in (1, 2, 3)]
-        lines.append(f"{date},{day},9,4,Harvard,Val/Test")
-    path.write_text("\n".join(lines) + "\n")
-    return path
-
-
-BASELINE_LOG = """\
-2025-06-30 17:24:13,442: Using device: cuda:1
-2025-06-30 18:00:00,000: Val batch 2000: PER (avg): 0.3000 CTC Loss (avg): 50.0 time: 7.0
-2025-06-30 18:00:00,001: t15.2023.08.13 val PER: 0.3100
-2025-06-30 18:00:00,002: Train batch 2200: loss: 1.0 grad norm: 1.0 time: 0.1
-2025-06-30 19:00:00,000: Val batch 4000: PER (avg): 0.1000 CTC Loss (avg): 20.0 time: 7.0
-2025-06-30 19:00:00,001: t15.2023.08.13 val PER: 0.0900
-2025-06-30 19:00:00,002: t15.2023.08.13 test PER: 0.1100
-2025-06-30 20:00:00,000: Val batch 6000: PER (avg): 0.1000 CTC Loss (avg): 21.0 time: 7.0
-2025-06-30 20:00:00,001: t15.2023.08.13 val PER: 0.0950
-"""
-
-
-@pytest.fixture
-def baseline_dir(tmp_path: Path) -> Path:
-    directory = tmp_path / "baseline"
-    (directory / "checkpoint").mkdir(parents=True)
-    (directory / "training_log").write_text(BASELINE_LOG)
-    (directory / "checkpoint" / "args.yaml").write_text("model:\n  n_units: 768\n")
-    return directory
+def built(raw_root: Path, tmp_path: Path) -> Path:
+    """The ``raw_root`` sessions in compact form."""
+    return build_compact(raw_root, tmp_path / "compact")
 
 
 @pytest.fixture
@@ -99,11 +109,7 @@ def make_raw() -> Callable[..., Path]:
 
 
 @pytest.fixture
-def experiment(tmp_path, make_raw, blocks_csv):
-    import json
-
-    from paralysis_pipeline import build
-
+def experiment(tmp_path, make_raw):
     raw = tmp_path / "raw"
     for offset, session in enumerate(("t15.2023.08.13", "t15.2024.03.08", "t15.2025.03.14")):
         specs = [
@@ -119,8 +125,7 @@ def experiment(tmp_path, make_raw, blocks_csv):
             seed=offset + 4,
         )
         make_raw(raw / session / "data_test.hdf5", session, [(10, 0, None, 100)])
-    root = tmp_path / "data"
-    build.build(raw, root, blocks_csv, mini_sessions=[])
+    root = build_compact(raw, tmp_path / "data")
     config = {
         "data": str(root / "full"),
         "splits": str(root / "splits/splits.csv"),
@@ -143,3 +148,52 @@ def experiment(tmp_path, make_raw, blocks_csv):
     path = tmp_path / "plan.json"
     path.write_text(json.dumps(config))
     return path, config
+
+
+@pytest.fixture
+def voice_source(tmp_path):
+    """A tiny five-day 2026-style MATLAB archive and its pinned size/SHA-256 manifest."""
+    archive = tmp_path / "source.zip"
+    # Distinct canonical cues permit a genuine whole-session holdout.
+    sentences = ["hello there", "i am ready", "we go now", "you see me", "they are here"]
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for day, sentence in zip((25, 34, 81, 193, 195), sentences, strict=True):
+            power, crossings, cues = (np.empty((2, 1), dtype=object) for _ in range(3))
+            for index in range(2):
+                power[index, 0] = np.full((160, 256), 0.123 + index, dtype=np.float32)
+                crossings[index, 0] = np.full((160, 256), -0.246 - index, dtype=np.float32)
+                cues[index, 0] = sentence
+            buffer = io.BytesIO()
+            savemat(
+                buffer,
+                {
+                    "spikepow_trials": power,
+                    "threshcross_trials": crossings,
+                    "cues": cues,
+                    "participant": "T15",
+                    "session": f"t15_day{day:03d}",
+                    "neural_bin_size_ms": 10,
+                    "trial_description": "copy task",
+                },
+            )
+            bundle.writestr(
+                f"t15_neural_data/t15_day{day:03d}/t15_day{day:03d}_neural_data.mat",
+                buffer.getvalue(),
+            )
+        bundle.writestr("brain2voice_pretrained.h5", b"must never be imported")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "dataset": "t15-voice2026",
+                "version": "voice2026-v1",
+                "publication_date": "2026-05-08",
+                "source_bin_ms": 10,
+                "asset": {
+                    "size": archive.stat().st_size,
+                    "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                },
+            }
+        )
+    )
+    return archive, manifest

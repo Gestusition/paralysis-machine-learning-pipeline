@@ -436,7 +436,7 @@ def compact_files(directory: Path | str, sessions: Iterable[str] | None = None) 
 
 
 def load_compact(directory: Path | str, sessions: Iterable[str] | None = None) -> list[Trial]:
-    """Load compact session files (e.g. ``datasets/b2t25/mini`` or the full release)."""
+    """Load compact session files from one directory."""
     return [
         trial for path in compact_files(directory, sessions) for trial in read_compact_session(path)
     ]

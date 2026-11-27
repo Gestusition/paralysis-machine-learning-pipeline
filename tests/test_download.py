@@ -1,458 +1,215 @@
 from __future__ import annotations
 
-import email.message
 import hashlib
-import io
 import json
-import subprocess
-import urllib.error
-import zipfile
 from pathlib import Path
 
 import pytest
 
 from paralysis_pipeline import download
+from paralysis_pipeline.download import Asset, DownloadError
 
-REPO_MANIFEST = Path(__file__).resolve().parents[1] / "datasets" / "b2t25" / "manifest.json"
-
-
-def _zip(members: dict[str, bytes]) -> bytes:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as bundle:
-        for name, content in members.items():
-            bundle.writestr(name, content)
-    return buffer.getvalue()
-
-
-FULL = _zip({"full/t15.2023.08.13.h5": b"a" * 3000, "full/t15.2024.03.08.h5": b"b" * 2000})
-EXTRA = _zip({"native_20ms/t15.2023.08.13.h5": b"c" * 500})
-
-
-def _entry(name: str, payload: bytes, group: str, target: str, n_files: int) -> dict:
-    return {
-        "url": f"https://github.com/owner/repo/releases/download/data-test/{name}",
-        "name": name,
-        "group": group,
-        "size": len(payload),
-        "sha256": hashlib.sha256(payload).hexdigest(),
-        "extracts_to": target,
-        "n_files": n_files,
-    }
-
-
-def _write_manifest(path: Path, assets: list[dict]) -> Path:
-    path.write_text(
-        json.dumps(
-            {
-                "version": "data-test",
-                "release": {"repository": "owner/repo", "tag": "data-test"},
-                "assets": assets,
-            }
-        )
-    )
-    return path
-
-
-@pytest.fixture
-def manifest(tmp_path: Path) -> download.Manifest:
-    path = _write_manifest(
-        tmp_path / "manifest.json",
-        [
-            _entry("full.zip", FULL, "full", "full", 2),
-            _entry("extra.zip", EXTRA, "native20ms", "native_20ms", 1),
-        ],
-    )
-    return download.load_manifest(path)
+PAYLOAD = bytes(range(256)) * 40
 
 
 class FakeResponse:
-    def __init__(self, payload: bytes, status: int = 200) -> None:
-        self._stream = io.BytesIO(payload)
-        self.status = status
+    def __init__(self, body: bytes, status: int) -> None:
+        self.body, self.status, self.closed = body, status, False
 
     def read(self, size: int = -1) -> bytes:
-        return self._stream.read(size)
+        chunk, self.body = (self.body, b"") if size < 0 else (self.body[:size], self.body[size:])
+        return chunk
 
     def close(self) -> None:
-        self._stream.close()
+        self.closed = True
 
 
-class FakeSource:
-    def __init__(self, payloads: dict[str, bytes], ranges: bool = True, cut: int | None = None):
-        self.payloads = payloads
-        self.ranges = ranges
-        self.cut = cut
-        self.calls: list[tuple[str, int]] = []
+class FakeDryad:
+    """Serve ``body``; honour ranges unless told not to, and record each request offset."""
 
-    def open(self, asset: download.Asset, offset: int) -> FakeResponse:
-        self.calls.append((asset.name, offset))
-        payload = self.payloads[asset.name]
+    def __init__(self, body: bytes = PAYLOAD, *, ranges: bool = True, status: int = 200):
+        self.body, self.ranges, self.status = body, ranges, status
+        self.offsets: list[int] = []
+        self.responses: list[FakeResponse] = []
+
+    def __call__(self, asset: Asset, offset: int) -> FakeResponse:
+        self.offsets.append(offset)
         if offset and self.ranges:
-            payload, status = payload[offset:], 206
+            response = FakeResponse(self.body[offset:], 206)
         else:
-            status = 200
-        if self.cut is not None:
-            payload = payload[: self.cut]
-        return FakeResponse(payload, status)
+            response = FakeResponse(self.body, self.status)
+        self.responses.append(response)
+        return response
 
 
-def test_repository_manifest_pins_all_release_assets() -> None:
-    manifest = download.load_manifest(REPO_MANIFEST)
-    assert manifest.tag == "data-v1"
-    assert manifest.groups == ("full", "native20ms", "baseline")
-    assert {a.extracts_to for a in manifest.assets} == {
-        "full",
-        "native_20ms",
-        "t15_pretrained_rnn_baseline",
+def _asset(body: bytes = PAYLOAD) -> Asset:
+    return Asset("t15_neural_data.zip", 4750565, len(body), hashlib.sha256(body).hexdigest())
+
+
+def _source(tmp_path: Path, body: bytes, **extra) -> Path:
+    path = tmp_path / "source.json"
+    asset = {
+        "file": "t15_neural_data.zip",
+        "file_id": 4750565,
+        "size": len(body),
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "metadata_url": "https://datadryad.org/api/v2/files/4750565",
     }
+    path.write_text(json.dumps({"asset": asset} | extra))
+    return path
+
+
+def test_pinned_repository_record_is_valid() -> None:
+    asset = download.load_asset(download.DEFAULT_SOURCE)
+    assert asset.name == "t15_neural_data.zip" and asset.size == 26_158_469_306
+    assert asset.url == "https://datadryad.org/api/v2/files/4750565/download"
 
 
 @pytest.mark.parametrize(
-    ("change", "message"),
+    "change",
     [
-        (lambda e: e.update(sha256="abc"), "invalid manifest entry"),
-        (lambda e: e.update(size=0), "invalid manifest entry"),
-        (lambda e: e.update(extracts_to="../escape"), "invalid extraction"),
-        (lambda e: e.update(extracts_to=".."), "invalid extraction"),
-        (lambda e: e.pop("sha256"), "invalid manifest"),
-        (lambda e: e.update(url="https://example.com/full.zip"), "url must be"),
+        {"file": "../escape.zip"},
+        {"file": "archive.tar"},
+        {"sha256": "abc"},
+        {"size": 0},
+        {"metadata_url": "https://example.org/api/v2/files/4750565"},
     ],
 )
-def test_load_manifest_rejects_invalid_entries(tmp_path: Path, change, message) -> None:
-    entry = _entry("full.zip", FULL, "full", "full", 2)
-    change(entry)
-    with pytest.raises(download.DownloadError, match=message):
-        download.load_manifest(_write_manifest(tmp_path / "m.json", [entry]))
+def test_invalid_source_records_are_rejected(tmp_path: Path, change: dict) -> None:
+    path = _source(tmp_path, PAYLOAD)
+    record = json.loads(path.read_text())
+    record["asset"] |= change
+    path.write_text(json.dumps(record))
+    with pytest.raises(DownloadError, match="unexpected asset fields"):
+        download.load_asset(path)
+    path.write_text("{}")
+    with pytest.raises(DownloadError, match="invalid source record"):
+        download.load_asset(path)
 
 
-def test_load_manifest_rejects_duplicates_and_missing_files(tmp_path: Path) -> None:
-    entry = _entry("full.zip", FULL, "full", "full", 2)
-    with pytest.raises(download.DownloadError, match="missing or duplicated"):
-        download.load_manifest(_write_manifest(tmp_path / "m.json", [entry, entry]))
-    with pytest.raises(download.DownloadError, match="invalid manifest"):
-        download.load_manifest(tmp_path / "absent.json")
+def test_download_verifies_and_reuses_the_archive(tmp_path: Path) -> None:
+    server, log = FakeDryad(), []
+    path = download.download(_asset(), tmp_path, server, log=log.append)
+    assert path.read_bytes() == PAYLOAD and not (tmp_path / f"{path.name}.part").exists()
+    assert server.offsets == [0] and all(r.closed for r in server.responses)
+    assert download.download(_asset(), tmp_path, server, log=log.append) == path
+    assert server.offsets == [0] and "already present" in log[-1]
 
 
-def test_setup_downloads_verifies_extracts_and_skips_on_rerun(manifest, tmp_path: Path) -> None:
-    root = tmp_path / "b2t25"
-    source = FakeSource({"full.zip": FULL, "extra.zip": EXTRA})
-    logs: list[str] = []
-    targets = download.setup(root, manifest, source, log=logs.append)
-    assert targets == [root / "full"]
-    assert sorted(p.name for p in (root / "full").iterdir()) == [
-        ".complete",
-        "t15.2023.08.13.h5",
-        "t15.2024.03.08.h5",
-    ]
-    assert source.calls == [("full.zip", 0)]  # optional groups are not downloaded
-    assert not list(root.glob("*.part")) and not list(root.glob(".extract-*"))
-
-    download.setup(root, manifest, source, log=logs.append)
-    assert source.calls == [("full.zip", 0)]
-    assert "already set up" in logs[-1]
-
-    with pytest.raises(download.DownloadError, match="unknown asset groups"):
-        manifest.select(["everything"])
+def test_corrupt_archive_in_place_is_downloaded_again(tmp_path: Path) -> None:
+    (tmp_path / "t15_neural_data.zip").write_bytes(b"x" * len(PAYLOAD))
+    server = FakeDryad()
+    path = download.download(_asset(), tmp_path, server, log=lambda _: None)
+    assert path.read_bytes() == PAYLOAD and server.offsets == [0]
 
 
-def test_setup_optional_group_and_archive_removal(manifest, tmp_path: Path) -> None:
-    root = tmp_path / "b2t25"
-    source = FakeSource({"full.zip": FULL, "extra.zip": EXTRA})
-    download.setup(root, manifest, source, ["full", "native20ms"], keep_archives=False, log=print)
-    assert (root / "native_20ms" / "t15.2023.08.13.h5").read_bytes() == b"c" * 500
-    assert not (root / "full.zip").exists() and not (root / "extra.zip").exists()
+def test_interrupted_download_resumes_from_the_part_file(tmp_path: Path) -> None:
+    (tmp_path / "t15_neural_data.zip.part").write_bytes(PAYLOAD[:1000])
+    server = FakeDryad()
+    path = download.download(_asset(), tmp_path, server, log=lambda _: None)
+    assert server.offsets == [1000] and path.read_bytes() == PAYLOAD
 
 
-def test_interrupted_download_keeps_part_and_resumes_with_range(manifest, tmp_path) -> None:
-    asset = manifest.assets[0]
-    cut = FakeSource({"full.zip": FULL}, cut=1000)
-    with pytest.raises(download.DownloadError, match="rerun to resume"):
-        download.download_asset(asset, tmp_path, cut)
-    assert (tmp_path / "full.zip.part").stat().st_size == 1000
-    assert not (tmp_path / "full.zip").exists()
-
-    resume = FakeSource({"full.zip": FULL})
-    path = download.download_asset(asset, tmp_path, resume)
-    assert resume.calls == [("full.zip", 1000)]
-    assert path.read_bytes() == FULL
-    assert download.download_asset(asset, tmp_path, resume) == path  # verified file reused
-    assert len(resume.calls) == 1
+def test_ignored_range_restarts_and_oversized_part_is_discarded(tmp_path: Path) -> None:
+    part = tmp_path / "t15_neural_data.zip.part"
+    part.write_bytes(PAYLOAD[:500])
+    server = FakeDryad(ranges=False)
+    assert download.download(_asset(), tmp_path, server, log=lambda _: None).read_bytes() == PAYLOAD
+    (tmp_path / "t15_neural_data.zip").unlink()
+    part.write_bytes(PAYLOAD + b"extra")
+    server = FakeDryad()
+    download.download(_asset(), tmp_path, server, log=lambda _: None)
+    assert server.offsets == [0]
 
 
-def test_resume_restarts_when_range_is_ignored(manifest, tmp_path: Path) -> None:
-    asset = manifest.assets[0]
-    (tmp_path / "full.zip.part").write_bytes(FULL[:500])
-    path = download.download_asset(asset, tmp_path, FakeSource({"full.zip": FULL}, ranges=False))
-    assert path.read_bytes() == FULL
+def test_wrong_digest_excess_bytes_and_short_reads_are_errors(tmp_path: Path) -> None:
+    part = tmp_path / "t15_neural_data.zip.part"
+    with pytest.raises(DownloadError, match="SHA-256 mismatch"):
+        download.download(_asset(), tmp_path, FakeDryad(PAYLOAD[::-1]), log=lambda _: None)
+    assert not part.exists()
+    with pytest.raises(DownloadError, match="more than"):
+        download.download(_asset(), tmp_path, FakeDryad(PAYLOAD + b"!"), log=lambda _: None)
+    assert not part.exists()
+    with pytest.raises(DownloadError, match="incomplete download"):
+        download.download(_asset(), tmp_path, FakeDryad(PAYLOAD[:-7]), log=lambda _: None)
+    assert part.stat().st_size == len(PAYLOAD) - 7  # kept for a later resume
+    with pytest.raises(DownloadError, match="HTTP status 404"):
+        download.download(_asset(), tmp_path / "new", FakeDryad(status=404), log=lambda _: None)
 
 
-def test_oversized_part_and_corrupt_downloads_are_never_accepted(manifest, tmp_path) -> None:
-    asset = manifest.assets[0]
-    (tmp_path / "full.zip.part").write_bytes(b"x" * (asset.size + 5))
-    source = FakeSource({"full.zip": FULL})
-    download.download_asset(asset, tmp_path, source)
-    assert source.calls == [("full.zip", 0)]
-
-    (tmp_path / "full.zip").write_bytes(b"corrupt")  # stale archive is replaced
-    assert download.download_asset(asset, tmp_path, source).read_bytes() == FULL
-
-    (tmp_path / "full.zip").unlink()
-    bad = FakeSource({"full.zip": FULL[:-1] + b"!"})
-    with pytest.raises(download.DownloadError, match="checksum or size mismatch"):
-        download.download_asset(asset, tmp_path, bad)
-    assert not (tmp_path / "full.zip.part").exists() and not (tmp_path / "full.zip").exists()
+def test_insufficient_disk_space_is_reported_before_downloading(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(download.shutil, "disk_usage", lambda _: type("U", (), {"free": 10})())
+    server = FakeDryad()
+    with pytest.raises(DownloadError, match="free bytes"):
+        download.download(_asset(), tmp_path, server, log=lambda _: None)
+    assert server.offsets == []
 
 
-def test_extract_refuses_corrupt_or_unsafe_archives(tmp_path: Path) -> None:
-    def check(payload: bytes, n_files: int, message: str, archive_bytes: bytes | None = None):
-        entry = _entry("a.zip", payload, "full", "full", n_files)
-        asset = download.load_manifest(_write_manifest(tmp_path / "m.json", [entry])).assets[0]
-        archive = tmp_path / "a.zip"
-        archive.write_bytes(archive_bytes if archive_bytes is not None else payload)
-        with pytest.raises(download.DownloadError, match=message):
-            download.extract_asset(archive, asset, tmp_path / "root")
-        assert not (tmp_path / "root" / "full").exists()
+def test_dryad_open_sends_range_and_wraps_http_errors(monkeypatch) -> None:
+    import urllib.error
 
-    check(FULL, 2, "checksum mismatch", archive_bytes=FULL[:-1] + b"?")
-    check(_zip({"../evil.h5": b"x"}), 1, "unsafe member")
-    check(_zip({"other/x.h5": b"x"}), 1, "unsafe member")
-    check(FULL, 3, "expected 3 files, found 2")
+    seen = []
 
-
-def test_extract_replaces_unmarked_target(manifest, tmp_path: Path) -> None:
-    asset = manifest.assets[0]
-    root = tmp_path / "root"
-    (root / "full").mkdir(parents=True)
-    (root / "full" / "leftover.h5").write_bytes(b"old")
-    archive = tmp_path / "full.zip"
-    archive.write_bytes(FULL)
-    download.extract_asset(archive, asset, root)
-    assert not (root / "full" / "leftover.h5").exists()
-    record = json.loads((root / "full" / ".complete").read_text())
-    assert record["archive_sha256"] == asset.sha256
-    assert sorted(record["files"]) == ["t15.2023.08.13.h5", "t15.2024.03.08.h5"]
-    assert record["files"]["t15.2024.03.08.h5"] == {
-        "size": 2000,
-        "sha256": hashlib.sha256(b"b" * 2000).hexdigest(),
-    }
-    archive.unlink()  # an intact, verified installation needs no archive
-    assert download.extract_asset(archive, asset, root) == root / "full"
-
-
-def test_main_reports_success_and_errors(manifest, tmp_path: Path, capsys) -> None:
-    manifest_path = _write_manifest(
-        tmp_path / "cli.json", [_entry("full.zip", FULL, "full", "full", 2)]
-    )
-    args = ["--root", str(tmp_path / "out"), "--manifest", str(manifest_path)]
-    assert download.main(args, source=FakeSource({"full.zip": FULL})) == 0
-    assert download.main([*args, "--include", "baseline"], source=FakeSource({})) == 1
-    assert "unknown asset groups" in capsys.readouterr().out
-
-
-def test_github_token_sources(monkeypatch) -> None:
-    monkeypatch.setenv("GH_TOKEN", " from-env ")
-    assert download.github_token() == "from-env"
-    monkeypatch.delenv("GH_TOKEN")
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-
-    def ok(*args, **kwargs):
-        return subprocess.CompletedProcess(args, 0, stdout="from-gh\n")
-
-    def empty(*args, **kwargs):
-        return subprocess.CompletedProcess(args, 0, stdout="\n")
-
-    def missing(*args, **kwargs):
-        raise FileNotFoundError("gh")
-
-    assert download.github_token(run=ok) == "from-gh"
-    with pytest.raises(download.DownloadError, match="empty token"):
-        download.github_token(run=empty)
-    with pytest.raises(download.DownloadError, match="no GitHub token"):
-        download.github_token(run=missing)
-
-
-class FakeOpener:
-    """Imitates the GitHub API, its storage redirect and the storage server."""
-
-    def __init__(self, release: dict, location: str | None = "https://storage/x") -> None:
-        self.release = release
-        self.location = location
-        self.requests: list[tuple[str, dict[str, str]]] = []
-
-    def open(self, request, timeout):
-        headers = {k.lower(): v for k, v in request.header_items()}
-        self.requests.append((request.full_url, headers))
-        url = request.full_url
-        if url.endswith("/releases/tags/data-v1"):
-            return io.BytesIO(json.dumps(self.release).encode())
-        if "/releases/assets/" in url:
-            message = email.message.Message()
-            if self.location:
-                message["Location"] = self.location
-            raise urllib.error.HTTPError(url, 302, "Found", message, None)
-        if url.startswith("https://storage/"):
-            return FakeResponse(b"payload", 206 if "range" in headers else 200)
-        raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), None)
-
-
-def test_github_release_source_follows_redirect_without_credentials() -> None:
-    asset = download.Asset("full.zip", "full", 7, "0" * 64, "full", 1, "https://x/full.zip")
-    opener = FakeOpener({"assets": [{"name": "full.zip", "id": 42}]})
-    source = download.GitHubReleaseSource("owner/repo", "data-v1", "secret", opener=opener)
-    response = source.open(asset, 3)
-    assert response.status == 206 and response.read() == b"payload"
-    api, asset_call, storage = opener.requests
-    assert api[1]["authorization"] == "Bearer secret"
-    assert asset_call[0].endswith("/releases/assets/42")
-    assert asset_call[1]["accept"] == "application/octet-stream"
-    assert "authorization" not in storage[1]
-    assert storage[1]["range"] == "bytes=3-"
-    source.open(asset, 0)
-    assert len(opener.requests) == 5  # release listing is cached
-
-
-def test_github_release_source_errors() -> None:
-    asset = download.Asset("full.zip", "full", 7, "0" * 64, "full", 1, "https://x/full.zip")
-    missing = download.GitHubReleaseSource("o/r", "data-v1", "t", opener=FakeOpener({"assets": []}))
-    with pytest.raises(download.DownloadError, match="has no asset"):
-        missing.open(asset, 0)
-    no_redirect = download.GitHubReleaseSource(
-        "o/r", "data-v1", "t", opener=FakeOpener({"assets": [{"name": "full.zip", "id": 1}]}, None)
-    )
-    with pytest.raises(download.DownloadError, match="no download redirect"):
-        no_redirect.open(asset, 0)
-    wrong_tag = download.GitHubReleaseSource("o/r", "data-v0", "t", opener=FakeOpener({}))
-    with pytest.raises(download.DownloadError, match="HTTP 404"):
-        wrong_tag.asset_ids()
-
-    class Offline:
-        def open(self, request, timeout):
+    def fake_urlopen(request, timeout):
+        seen.append(request)
+        if request.get_header("Range") == "bytes=5-":
+            raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, None)
+        if request.get_header("Range"):
             raise urllib.error.URLError("offline")
+        return FakeResponse(b"ok", 200)
 
-    with pytest.raises(download.DownloadError, match="offline"):
-        download.GitHubReleaseSource("o/r", "data-v1", "t", opener=Offline()).asset_ids()
-
-
-def test_default_opener_does_not_follow_redirects() -> None:
-    source = download.GitHubReleaseSource("o/r", "data-v1", "t")
-    handlers = [type(h).__name__ for h in source._opener.handlers]
-    assert "_NoRedirect" in handlers
-    assert download._NoRedirect().redirect_request() is None
-
-
-def _installed(manifest, tmp_path: Path) -> tuple[Path, FakeSource, list[str]]:
-    root = tmp_path / "b2t25"
-    source = FakeSource({"full.zip": FULL, "extra.zip": EXTRA})
-    logs: list[str] = []
-    download.setup(root, manifest, source, log=logs.append)
-    return root, source, logs
+    monkeypatch.setattr(download.urllib.request, "urlopen", fake_urlopen)
+    assert download.dryad_open(_asset(), 0).read() == b"ok"
+    assert seen[0].full_url.endswith("/files/4750565/download")
+    assert seen[0].get_header("Range") is None and "User-agent" in seen[0].headers
+    with pytest.raises(DownloadError, match="HTTP 503"):
+        download.dryad_open(_asset(), 5)
+    with pytest.raises(DownloadError, match="offline"):
+        download.dryad_open(_asset(), 6)
 
 
-def test_intact_installation_rerun_is_verified_and_untouched(manifest, tmp_path) -> None:
-    root, source, logs = _installed(manifest, tmp_path)
-    before = (root / "full" / "t15.2023.08.13.h5").stat().st_mtime_ns
-    (root / "full" / "._t15.2023.08.13.h5").write_bytes(b"macos sidecar")  # ignored
-    download.setup(root, manifest, source, log=logs.append)
-    assert logs[-1].endswith("(2 files verified)")
-    assert source.calls == [("full.zip", 0)]
-    assert (root / "full" / "t15.2023.08.13.h5").stat().st_mtime_ns == before
+def test_verify_preparation_names_differing_tables() -> None:
+    frozen = {"files": {"a.h5": "1"}, "metadata_sha256": "m", "splits_sha256": "s"}
+    download.verify_preparation(dict(frozen), frozen)
+    with pytest.raises(DownloadError, match="metadata_sha256, splits_sha256"):
+        download.verify_preparation(frozen | {"metadata_sha256": "x", "splits_sha256": "y"}, frozen)
 
 
-@pytest.mark.parametrize(
-    ("damage", "problem"),
-    [
-        (lambda full: (full / "t15.2024.03.08.h5").unlink(), "missing file t15.2024.03.08.h5"),
-        (
-            lambda full: (full / "t15.2023.08.13.h5").write_bytes(b"z" * 3000),
-            "content changed: t15.2023.08.13.h5",
-        ),
-        (
-            lambda full: (full / "t15.2023.08.13.h5").write_bytes(b"short"),
-            "size changed: t15.2023.08.13.h5",
-        ),
-        (lambda full: (full / ".complete").write_text("70d90c\n"), "unreadable completion marker"),
-        (lambda full: (full / ".complete").unlink(), "no completion marker"),
-    ],
-)
-def test_damaged_installation_with_marker_is_repaired(manifest, tmp_path, damage, problem):
-    root, source, logs = _installed(manifest, tmp_path)
-    damage(root / "full")
-    assert download.verify_installation(root / "full", manifest.assets[0]) == problem
-    download.setup(root, manifest, source, log=logs.append)
-    assert f"installation damaged ({problem}); repairing" in logs[-2]
-    assert download.verify_installation(root / "full", manifest.assets[0]) is None
-    assert (root / "full" / "t15.2023.08.13.h5").read_bytes() == b"a" * 3000
-    assert (root / "full" / "t15.2024.03.08.h5").read_bytes() == b"b" * 2000
-    assert source.calls == [("full.zip", 0)]  # repaired from the verified local archive
+def test_cli_downloads_prepares_and_checks_frozen_tables(tmp_path, voice_source, capsys) -> None:
+    archive, manifest = voice_source
+    body = archive.read_bytes()
+    reference = tmp_path / "reference"
+    from paralysis_pipeline import voice
 
-
-def test_repair_downloads_again_when_archive_is_gone(manifest, tmp_path) -> None:
-    root, source, logs = _installed(manifest, tmp_path)
-    (root / "full.zip").unlink()
-    (root / "full" / "t15.2024.03.08.h5").unlink()
-    download.setup(root, manifest, source, log=logs.append)
-    assert source.calls == [("full.zip", 0), ("full.zip", 0)]
-    assert download.verify_installation(root / "full", manifest.assets[0]) is None
-
-
-def test_installation_rejects_unrecorded_input_files(manifest, tmp_path):
-    root, source, _ = _installed(manifest, tmp_path)
-    extra = root / "full/t15.2025.01.01.h5"
-    extra.write_bytes(b"unverified neural input")
-    assert "unexpected file" in download.verify_installation(root / "full", manifest.assets[0])
-    download.setup(root, manifest, source, log=[].append)
-    assert not extra.exists()
-    assert download.verify_installation(root / "full", manifest.assets[0]) is None
-
-
-def test_failed_repair_never_reports_success(manifest, tmp_path, monkeypatch, capsys) -> None:
-    root, source, logs = _installed(manifest, tmp_path)
-    (root / "full" / "t15.2024.03.08.h5").unlink()
-    monkeypatch.setattr(download, "extract_asset", lambda *args: None)  # repair does nothing
-    repair_logs: list[str] = []
-    with pytest.raises(download.DownloadError, match="failed verification"):
-        download.setup(root, manifest, source, log=repair_logs.append)
-    assert repair_logs == [
-        "full.zip: installation damaged (missing file t15.2024.03.08.h5); repairing"
-    ]
-
-    manifest_path = tmp_path / "cli.json"
-    manifest_path.write_text(
-        json.dumps(
-            {
-                "version": "data-test",
-                "release": {"repository": "owner/repo", "tag": "data-test"},
-                "assets": [_entry("full.zip", FULL, "full", "full", 2)],
-            }
-        )
+    frozen = voice.prepare(archive, reference, manifest)
+    source = _source(
+        tmp_path,
+        body,
+        **{
+            k: frozen[k]
+            for k in ("files", "metadata_sha256", "splits_sha256", "n_trials", "split_counts")
+        },
     )
-    code = download.main(["--root", str(root), "--manifest", str(manifest_path)], source=source)
-    assert code == 1
-    assert "failed verification (missing file t15.2024.03.08.h5)" in capsys.readouterr().out
+    common = ["--source", str(source), "--manifest", str(manifest), "--dir", str(tmp_path / "dl")]
+    overrides = tmp_path / "none.json"
+    overrides.write_text("{}")
+    common += ["--overrides", str(overrides)]
+    code = download.main([*common, "--prepare", str(tmp_path / "fresh")], FakeDryad(body))
+    assert code == 0, capsys.readouterr().out
+    assert "prepared and matches" in capsys.readouterr().out
+
+    record = json.loads(source.read_text())
+    record["splits_sha256"] = "0" * 64
+    source.write_text(json.dumps(record))
+    code = download.main([*common, "--prepare", str(tmp_path / "other")], FakeDryad(body))
+    assert code == 1 and "splits_sha256" in capsys.readouterr().out
+    code = download.main([*common, "--prepare", str(tmp_path / "other")], FakeDryad(body))
+    assert code == 1 and "fresh" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    ("record", "problem"),
-    [
-        ({"archive_sha256": "0" * 64, "files": {}}, "different archive version"),
-        ({"files": {}}, "unreadable completion"),
-        (None, "marker lists 1 files"),
-        ("unsafe", "unsafe path"),
-    ],
-)
-def test_verify_installation_rejects_untrustworthy_markers(manifest, tmp_path, record, problem):
-    root, _, _ = _installed(manifest, tmp_path)
-    marker = root / "full" / ".complete"
-    current = json.loads(marker.read_text())
-    if record is None:
-        current["files"].pop("t15.2023.08.13.h5")
-    elif record == "unsafe":
-        meta = current["files"].pop("t15.2023.08.13.h5")
-        current["files"]["../t15.2023.08.13.h5"] = meta
-    else:
-        current = record
-    marker.write_text(json.dumps(current))
-    assert problem in download.verify_installation(root / "full", manifest.assets[0])
-    assert download.verify_installation(tmp_path / "nowhere", manifest.assets[0]) == (
-        "not installed"
-    )
+def test_cli_without_prepare_only_downloads(tmp_path, capsys) -> None:
+    source = _source(tmp_path, PAYLOAD)
+    assert download.main(["--source", str(source), "--dir", str(tmp_path)], FakeDryad()) == 0
+    assert (tmp_path / "t15_neural_data.zip").read_bytes() == PAYLOAD
+    assert download.main(["--source", str(tmp_path / "missing.json")], FakeDryad()) == 1
+    assert "invalid source record" in capsys.readouterr().out

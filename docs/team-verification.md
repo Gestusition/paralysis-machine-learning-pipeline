@@ -79,3 +79,30 @@ training and final comparison commands. Remote CI is reported separately on
 local experiments are not presented as CI-trained models. The PR remains unmerged.
 
 Publisher: [May 2026 neural release](https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f).
+
+## Legacy cleanup and all-model comparison check (2026-11-27)
+
+Davut's follow-up tasks ([issue #28](https://github.com/Gestusition/paralysis-machine-learning-pipeline/issues/28))
+were checked on macOS / Python 3.14.
+
+- The legacy 2025 `b2t25` dataset, its builder, downloader, raw/supplementary/scope
+  modules, their tests and the five 2025 experiment plans are removed. Compact-format
+  tests now build a small synthetic dataset in `tests/conftest.py`; `representations.py`
+  and the compact reader stay because the 2026 pipeline uses them.
+- `python -m paralysis_pipeline.download` replaces the GitHub-release downloader. It fetches
+  `t15_neural_data.zip` from Dryad, checks size and SHA-256 against `source.json`, resumes
+  interrupted downloads and, with `--prepare`, requires the prepared files, metadata and
+  splits to equal the frozen digests. Unit tests cover it with a fake server; the real
+  26 GB download was not repeated.
+- Tomris-Hybrid `decode-A1/decoded.jsonl` from the `results-hybrid-test` release covers
+  exactly the 1,750 frozen test IDs. Its `ids_digest` is `05c20ad6…5dc56`, equal to the
+  `test_ids_sha256` of the `primary` (GRU, Tomris-Preview), `fusion` (GRU-112,
+  Tomris-Fusion) and `compaction` comparisons in the
+  [audit record](evidence/voice-2026-audit.json), with the same 42,321 reference tokens.
+  The README results table therefore compares all four model families on one test set.
+  The recomputed system PER (6.5476%) equals the released `metrics.json`.
+- Earlier baseline checkpoints were not re-decoded here: their predictions and the
+  prepared 2026 data are not in a release, and the archive needs 26 GB of free disk.
+  Equality of test IDs and token counts is checked from the frozen ledgers instead.
+- Bootstrap intervals for Tomris-Hybrid are in
+  [tomris-hybrid-results.md](tomris-hybrid-results.md#track-a1-causal-unlabelled-context--main-track).

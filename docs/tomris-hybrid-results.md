@@ -29,6 +29,21 @@ on train+val at lr 3e-4 (`best.pt` = step 10,000,
 Per test day, system PER: 01-12 1.90%, 01-14 4.30%, 01-19 5.13%, 01-21 9.24%,
 01-26 12.38%, 01-28 6.78%. Error grows with distance from the last training day.
 
+95% bootstrap intervals (one seed, no retraining; 10,000 percentile resamples, seed 0,
+corpus rate recomputed in each resample from `decode-A1/decoded.jsonl`):
+
+| Metric (test, A1, D2) | Estimate | Trial-level 95% CI (1,750 trials) | Session-level 95% CI (6 days) |
+|---|---:|---:|---:|
+| System PER | 6.55% | 6.07–7.04% | 3.80–9.54% |
+| Success (1 − PER) | 93.45% | 92.96–93.93% | 90.46–96.20% |
+| WER | 10.42% | 9.67–11.17% | 6.49–14.46% |
+
+The session-level interval resamples whole test days and keeps within-day dependence; with
+only six days it is wide and is the one to quote. The trial-level interval treats trials as
+independent and understates uncertainty. Neither covers seed-to-seed training variance.
+Recompute with `python -m paralysis_pipeline.intervals
+artifacts/tomris-hybrid-test/decode-A1/decoded.jsonl`.
+
 **Target (A1 test system PER ≤ 10%): measured 6.55%.**
 
 How the settings were chosen (all on validation, before freezing):
@@ -59,7 +74,9 @@ day-state path and head (settings chosen on validation), evaluated on the remain
 | WER (D2) | 24.36% | — |
 
 Per day, system PER: 01-12 6.64%, 01-14 13.34%, 01-19 12.43%, 01-21 20.47%, 01-26 29.32%,
-01-28 15.96%. On validation the same protocol gave 11.04%. Track C starts from a model
+01-28 15.96%. Bootstrap 95% intervals for system PER (same method as A1): trial-level
+15.35–17.04% (1,450 trials), session-level 10.65–22.68% (6 days); WER 23.13–25.60% and
+16.48–32.87%. On validation the same protocol gave 11.04%. Track C starts from a model
 whose last training day is 2023-12-03, 6–8 weeks before the test days, and 50 labelled
 trials do not close that gap; A1 with the train+val model is better on every day. C is
 reported separately and not mixed with A1.
@@ -72,7 +89,8 @@ reported separately and not mixed with A1.
 - The FineWeb LM text was filtered of exact val/test sentences (308 removed). LLM
   rescoring is not part of the frozen protocol, so the LLM-pretraining leakage caveat does
   not apply to these numbers.
-- One seed; no confidence interval.
+- One seed. The bootstrap intervals above describe test-day sampling only, not training
+  variance across seeds.
 
 ## Stage 1: GRU control with the Hybrid recipe
 

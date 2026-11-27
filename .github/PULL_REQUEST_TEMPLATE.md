@@ -37,8 +37,8 @@ List the checks run and their results. State explicitly if something was not tes
 
 For changes to data, preprocessing, training, or evaluation, describe dataset/version,
 split strategy, leakage prevention, random seeds, and metric changes. Write N/A otherwise.
-Dataset version: `b2t25 data-v1` unless the change rebuilds `datasets/b2t25`. Split
-protocol: `split_standard` or `split_chronological`.
+Dataset version: `t15-voice2026 voice2026-v1` unless the change re-prepares
+`datasets/voice2026`. Split protocol: `split_standard` (chronological whole-session holdout).
 Do not include private datasets or sensitive records.
 
 ## Checklist

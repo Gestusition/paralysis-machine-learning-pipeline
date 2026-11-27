@@ -1,65 +1,14 @@
 import hashlib
-import io
 import json
-import zipfile
 from pathlib import Path
 
 import h5py
 import numpy as np
 import pytest
-from scipy.io import savemat
 
 from paralysis_pipeline import pipeline, voice
 from paralysis_pipeline.data import DataValidationError
 from paralysis_pipeline.representations import open_dataset
-
-
-@pytest.fixture
-def voice_source(tmp_path):
-    archive = tmp_path / "source.zip"
-    # Distinct canonical cues permit a genuine whole-session holdout.
-    sentences = ["hello there", "i am ready", "we go now", "you see me", "they are here"]
-    with zipfile.ZipFile(archive, "w") as bundle:
-        for day, sentence in zip((25, 34, 81, 193, 195), sentences, strict=True):
-            power, crossings, cues = (np.empty((2, 1), dtype=object) for _ in range(3))
-            for index in range(2):
-                power[index, 0] = np.full((160, 256), 0.123 + index, dtype=np.float32)
-                crossings[index, 0] = np.full((160, 256), -0.246 - index, dtype=np.float32)
-                cues[index, 0] = sentence
-            buffer = io.BytesIO()
-            savemat(
-                buffer,
-                {
-                    "spikepow_trials": power,
-                    "threshcross_trials": crossings,
-                    "cues": cues,
-                    "participant": "T15",
-                    "session": f"t15_day{day:03d}",
-                    "neural_bin_size_ms": 10,
-                    "trial_description": "copy task",
-                },
-            )
-            bundle.writestr(
-                f"t15_neural_data/t15_day{day:03d}/t15_day{day:03d}_neural_data.mat",
-                buffer.getvalue(),
-            )
-        bundle.writestr("brain2voice_pretrained.h5", b"must never be imported")
-    manifest = tmp_path / "manifest.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "dataset": "t15-voice2026",
-                "version": "voice2026-v1",
-                "publication_date": "2026-05-08",
-                "source_bin_ms": 10,
-                "asset": {
-                    "size": archive.stat().st_size,
-                    "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
-                },
-            }
-        )
-    )
-    return archive, manifest
 
 
 @pytest.fixture
