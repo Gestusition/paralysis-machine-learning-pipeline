@@ -285,13 +285,14 @@ Reports and package artifacts are retained for 14 days. No path filters skip the
 required workflow. Actions are pinned to commit SHAs; Dependabot checks Python and
 Action dependencies weekly.
 
-After successful validation of a push to `main`, the same workflow automatically
-publishes the exact validated wheel, source archive, and SHA-256 checksums as a
-GitHub prerelease. Versions are generated from the stable project version and the
-workflow run number, for example `0.1.0.dev12` / `v0.1.0.dev12`. Keep the version in
-`pyproject.toml` a stable base version. Re-running a workflow reuses its release tag.
-PRs and manual workflow runs never publish releases. No extra release secret is
-needed; only the release job receives `contents: write`.
+Pushes and merges to `main` do not publish GitHub Releases automatically. To publish
+the validated wheel, source archive, and SHA-256 checksums as a GitHub prerelease,
+trigger the `CI/CD` workflow manually (`workflow_dispatch`) on `main` with
+`publish_release` enabled. Versions are generated from the stable project version and
+the workflow run number, for example `0.1.0.dev12` / `v0.1.0.dev12`. Keep the version
+in `pyproject.toml` a stable base version. Re-running a workflow reuses its release tag.
+PRs and automatic pushes never publish releases. No extra release secret is needed;
+only the release job receives `contents: write`.
 
 Delivery currently means publishing Python package artifacts to GitHub Releases.
 Application/server deployment can be added when a runtime and destination exist.
