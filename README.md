@@ -156,6 +156,12 @@ run --no-lm        # Neural models only (skip FineWeb 3-gram LM beam search)
 run --hybrid-only  # Main final model (ft-hybrid-trainval-s0) only
 ```
 
+`run` reads the prepared data from the plan's `datasets/voice2026/full` or, if that is absent,
+from `artifacts/voice-source/full` (where the preparation command above writes); pass
+`--data <prepared>/full` for any other location. `--quick` / `--per-day` results are labelled as a
+partial sample and are not the official 1,750-trial test numbers. `run` needs PyTorch, which
+`uv sync --locked` installs (for a wheel install, use the `training` extra).
+
 If the virtual environment is not activated, invoke it via `uv run run`. `run` automatically
 selects the fastest available accelerator (**CUDA** on Windows/Linux NVIDIA GPUs, including
 auto-switching to `artifacts/.venv-gpu` when present; **Apple Silicon MPS** on macOS M-series;

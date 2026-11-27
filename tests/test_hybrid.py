@@ -611,3 +611,12 @@ def test_fine_tune_from_checkpoint_reuses_its_preprocessing(days, tmp_path):
     with pytest.raises(ValueError, match="architecture"):
         train_hybrid(days, train, val, tmp_path / "bad", replace(model_config, width=40),
                      small_train(), {"p": 3}, init=init)  # fmt: skip
+
+
+def test_hybrid_train_rejects_unknown_run_before_opening_data(tmp_path: Path) -> None:
+    from paralysis_pipeline import hybrid_train
+
+    plan = Path(__file__).resolve().parents[1] / "experiments" / "tomris-hybrid-2026.json"
+    argv = ["train", "--plan", str(plan), "--run", "no-such-run", "--out", str(tmp_path)]
+    with pytest.raises(SystemExit, match="unknown run 'no-such-run'; plan defines: "):
+        hybrid_train.main(argv)

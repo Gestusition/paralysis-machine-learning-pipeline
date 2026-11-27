@@ -711,6 +711,15 @@ def verify_frozen_plan(plan: dict) -> None:
         raise ValueError(f"plan frozen_sha256 {recorded} does not match content digest {expected}")
 
 
+def find_run(plan: dict, name: str) -> dict:
+    """Return the named run, or exit with the list of valid run names."""
+    for run in plan["runs"]:
+        if run["name"] == name:
+            return run
+    available = ", ".join(run["name"] for run in plan["runs"])
+    raise SystemExit(f"unknown run {name!r}; plan defines: {available}")
+
+
 def load_plan(path: Path) -> dict:
     plan = json.loads(path.read_text(encoding="utf-8"))
     names = [run["name"] for run in plan["runs"]]
@@ -762,9 +771,10 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wirin
         command.add_argument("--data", type=Path, help="prepared 'full' directory")
     args = parser.parse_args(argv)
     plan = load_plan(args.plan)
+    if args.command == "train":
+        run = find_run(plan, args.run)
     dataset = _open_dataset(plan, args.data)
     if args.command == "train":
-        run = next(r for r in plan["runs"] if r["name"] == args.run)
         training = dict(run.get("training", {}))
         if args.device:
             training["device"] = args.device

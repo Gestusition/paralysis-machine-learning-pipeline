@@ -21,8 +21,6 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-import torch
-
 REPO_SLUG = "Gestusition/paralysis-machine-learning-pipeline"
 DEFAULT_PLAN = Path("experiments/tomris-hybrid-2026.json")
 DEFAULT_HYBRID_CHECKPOINT = Path("artifacts/tomris-hybrid-ft/ft-hybrid-trainval-s0/best.pt")
@@ -34,6 +32,9 @@ DEFAULT_METADATA = Path("datasets/voice2026/metadata/trials.csv")
 DEFAULT_SPLITS = Path("datasets/voice2026/splits/splits.csv")
 DEFAULT_OVERRIDES = Path("datasets/voice2026/cue-corrections.json")
 DEFAULT_OUT = Path("artifacts/run-report")
+# Where ``python -m paralysis_pipeline.download --prepare artifacts/voice-source`` writes.
+DEFAULT_PREPARED = Path("artifacts/voice-source/full")
+FULL_TEST_TRIALS = 1750
 
 # Frozen D2 validation-selected settings for ft-hybrid-trainval-s0 (docs/tomris-hybrid-results.md).
 FROZEN_D2_SETTINGS = {"blank_penalty": 1.0, "lm_weight": 1.5, "word_bonus": 1.0}
@@ -153,6 +154,44 @@ class ModelResult:
     is_main: bool = False
 
 
+def _torch():
+    """Import PyTorch lazily so ``run --help`` and error messages work without it."""
+    try:
+        import torch
+    except ImportError as error:
+        raise SystemExit(
+            "run needs PyTorch, which is part of the 'training' extra. Install it with\n"
+            "  uv sync --locked            (from the repository root), or\n"
+            "  pip install 'paralysis-machine-learning-pipeline[training]'"
+        ) from error
+    return torch
+
+
+def resolve_data_dir(requested: Path | None, plan_data: str | Path) -> Path | None:
+    """Return the prepared ``full`` directory to evaluate, or None when none exists.
+
+    An explicit ``--data`` wins. Otherwise the plan's ``data`` path is tried first, then the
+    directory the README preparation command creates (``artifacts/voice-source/full``).
+    """
+    if requested is not None:
+        return requested if requested.exists() else None
+    for candidate in (Path(plan_data), DEFAULT_PREPARED):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def describe_mode(per_day: int | None, n_trials: int | None = None) -> str:
+    """Label the run so a quick sample is never mistaken for the official test result."""
+    if not per_day:
+        return f"Full test split ({FULL_TEST_TRIALS:,} trials)"
+    count = f", {n_trials} trials" if n_trials is not None else ""
+    return (
+        f"Quick sample ({per_day}/day{count}): partial estimate, "
+        f"not the official {FULL_TEST_TRIALS:,}-trial test result"
+    )
+
+
 def find_gpu_python(root: Path = Path(".")) -> Path | None:
     """Locate a local GPU virtual-environment Python if present and different from current."""
     current = Path(sys.executable).resolve()
@@ -168,7 +207,7 @@ def find_gpu_python(root: Path = Path(".")) -> Path | None:
 
 def _mps_available() -> bool:
     """Return True when Apple Silicon Metal Performance Shaders (MPS) is available."""
-    mps = getattr(torch.backends, "mps", None)
+    mps = getattr(_torch().backends, "mps", None)
     return bool(mps is not None and mps.is_available())
 
 
@@ -178,6 +217,7 @@ def resolve_device(requested: str = "auto") -> tuple[str, str]:
         raise ValueError("device must be auto, cpu, cuda, or mps")
     if requested == "cpu":
         return "cpu", "CPU"
+    torch = _torch()
     has_cuda = torch.cuda.is_available()
     has_mps = _mps_available()
     if requested == "cuda":
@@ -814,9 +854,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live CLI entry
+def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(raw_argv)
+    torch = _torch()
     if (
         args.device in ("auto", "cuda")
         and not torch.cuda.is_available()
@@ -824,7 +865,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
         and os.environ.get("PARALYSIS_RUN_NO_REEXEC") != "1"
     ):
         gpu_python = find_gpu_python()
-        if gpu_python is not None:
+        if gpu_python is not None:  # pragma: no cover - needs a second local interpreter
             env = os.environ.copy()
             env["PARALYSIS_RUN_NO_REEXEC"] = "1"
             src_dir = str(Path("src").resolve())
@@ -840,23 +881,39 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
     if device == "mps":
         os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     per_day = args.per_day if args.per_day is not None else (5 if args.quick else None)
-    mode_label = f"Quick ({per_day}/day)" if per_day else "Full test split (1,750 trials)"
-    print(f"[run] Device: {device_label} | Mode: {mode_label}", flush=True)
+    print(f"[run] Device: {device_label} | Mode: {describe_mode(per_day)}", flush=True)
 
+    from paralysis_pipeline import voice
     from paralysis_pipeline.hybrid_train import load_plan, verify_frozen_plan
-    from paralysis_pipeline.voice import VoiceDataset
 
-    plan = load_plan(DEFAULT_PLAN)
-    verify_frozen_plan(plan)
-    data_dir = args.data if args.data is not None else Path(plan["data"])
-    if not data_dir.exists():
+    if not DEFAULT_PLAN.exists():
         print(
-            f"[run] Prepared dataset not found at {data_dir}.\n"
-            "      Run: python -m paralysis_pipeline.download --dir artifacts "
-            "--prepare artifacts/voice-source",
+            f"[run] Plan not found: {DEFAULT_PLAN}. Run this command from the repository root.",
             file=sys.stderr,
         )
         return 1
+    plan = load_plan(DEFAULT_PLAN)
+    try:
+        verify_frozen_plan(plan)
+    except ValueError as error:
+        print(f"[run] Refusing to evaluate the test split: {error}", file=sys.stderr)
+        return 1
+    data_dir = resolve_data_dir(args.data, plan["data"])
+    if data_dir is None:
+        looked = [args.data] if args.data is not None else [Path(plan["data"]), DEFAULT_PREPARED]
+        print(
+            "[run] Prepared dataset not found (looked at: "
+            + ", ".join(str(p) for p in looked)
+            + ").\n"
+            "      Prepare it with:\n"
+            "        python -m paralysis_pipeline.download --dir artifacts "
+            "--prepare artifacts/voice-source\n"
+            "      then rerun `run` (it finds artifacts/voice-source/full automatically), "
+            "or pass --data <prepared>/full.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"[run] Data: {data_dir}", flush=True)
 
     download = not args.no_download
     if not DEFAULT_HYBRID_CHECKPOINT.exists():
@@ -877,10 +934,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
         return 1
 
     sentences = load_sentences(DEFAULT_METADATA)
-    hybrid_ds = VoiceDataset(data_dir, DEFAULT_SPLITS, plan["representation"])
+    hybrid_ds = voice.VoiceDataset(data_dir, DEFAULT_SPLITS, plan["representation"])
     all_test_ids = hybrid_ds.ids("test")
     session_map = {tid: hybrid_ds.info(tid).session for tid in all_test_ids}
     eval_ids, context_ids = select_trial_ids(all_test_ids, session_map, per_day=per_day)
+    mode_label = describe_mode(per_day, len(eval_ids))
 
     results: list[ModelResult] = []
     skipped: list[str] = []
@@ -937,7 +995,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
 
     first_baseline_records: list[dict] | None = None
     if not args.hybrid_only:
-        baseline_ds = VoiceDataset(data_dir, DEFAULT_SPLITS, "voice2026-int8_80")
+        baseline_ds = voice.VoiceDataset(data_dir, DEFAULT_SPLITS, "voice2026-int8_80")
         for spec in DEFAULT_BASELINES:
             if not spec.checkpoint.exists():
                 skipped.append(spec.name)
@@ -980,6 +1038,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
     summary_payload = {
         "device": device_label,
         "mode": mode_label,
+        "partial": bool(per_day),
         "n_trials": len(eval_ids),
         "results": [asdict(r) for r in sorted(results, key=lambda r: r.per)],
         "novelties": novelty_entries(results),
