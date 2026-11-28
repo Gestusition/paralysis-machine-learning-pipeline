@@ -26,7 +26,9 @@ METRICS = {
     # name: (error count key, reference sequence key)
     "system_per": ("system_errors", "reference"),
     "wer": ("word_errors", "reference_words"),
+    "per": ("errors", "reference"),  # greedy predictions.jsonl from evaluate/hybrid_train
 }
+DECODED_METRICS = ("system_per", "wer")
 
 
 def load_records(path: Path) -> list[dict]:
@@ -98,13 +100,19 @@ def bootstrap_interval(
     }
 
 
-def summarize_intervals(records: Sequence[dict], *, resamples: int = 10_000, seed: int = 0) -> dict:
+def summarize_intervals(
+    records: Sequence[dict],
+    *,
+    metrics: Sequence[str] = DECODED_METRICS,
+    resamples: int = 10_000,
+    seed: int = 0,
+) -> dict:
     return {
         "n_trials": len(records),
         "n_sessions": len({r["session"] for r in records}),
         "intervals": [
             bootstrap_interval(records, metric, cluster, resamples=resamples, seed=seed)
-            for metric in METRICS
+            for metric in metrics
             for cluster in CLUSTERS
         ],
     }

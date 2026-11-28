@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 training = ["torch==2.15.0", "filelock>=4,<5"]
+reporting = ["matplotlib>=3.10,<4"]
 
 [project.scripts]
 run = "paralysis_pipeline.run:main"
@@ -29,6 +30,7 @@ dev = [
     "ruff>=0.12,<1",
     "torch==2.15.0",
     "filelock>=4,<5",
+    "matplotlib>=3.10,<4",
 ]
 
 [tool.hatch.build.targets.wheel]

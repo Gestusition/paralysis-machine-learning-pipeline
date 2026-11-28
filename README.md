@@ -176,6 +176,25 @@ technical novelties, the 37-day chronological T15 session table (scoring unseen 
 to prevent data leakage), and sample decoded sentences, while saving `artifacts/run-report/summary.json`
 and `artifacts/run-report/report.html`.
 
+### Comparison tables and charts for the article (`reporting`)
+
+```sh
+uv sync --locked --extra reporting   # matplotlib for the charts
+python -m paralysis_pipeline.reporting --out artifacts/report
+```
+
+This only reads frozen outputs; nothing is trained or decoded. It takes Tomris-Hybrid A1
+(`decode-A1/decoded.jsonl` and the greedy `predictions.jsonl` from the unzipped
+`results-hybrid-test` release) and the three-seed baseline results from the
+[audit record](docs/evidence/voice-2026-audit.json). It refuses to write anything unless every
+per-trial file covers exactly the frozen 1,750 test IDs, every comparison ledger carries the same
+test-ID digest, every trial joins `metadata/trials.csv`, and recomputed rates equal the released
+`metrics.json`. It writes `comparison.md`/`.csv` (PER, success, WER, session- and trial-level
+bootstrap 95% CIs via `intervals.py`, seed SD, parameters), `per_day.csv`, `report.json` and
+`per_by_model` / `per_by_day` charts (PNG and SVG). Baseline per-day rows and intervals need
+their per-trial predictions, which are not in a release: pass them as
+`--predictions "GRU (width 96)=artifacts/voice-2026-primary/.../predictions.jsonl"`.
+
 Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
 [reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh
 preparation directory, baseline training, validation-only selection and final comparison, while
@@ -189,7 +208,7 @@ metadata, split assignments and experiment plans are versioned.
 | Team member | Responsibility | Modules / Deliverables | Status |
 |---|---|---|---|
 | **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, one-command live runner (`run`), PR audit, bug fixes, and E2E verification | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, `run.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py`, `tests/test_run.py` | Completed; [verification](docs/team-verification.md) |
-| **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article & reporting module open |
+| **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article open |
 | **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs and all-model presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py`, `intervals.py` | Completed (2026 dataset with heavy additions from Kıraç); [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27) |
 
 ### Kıraç: architecture design, core models, pipeline and verification
@@ -214,7 +233,7 @@ metadata, split assignments and experiment plans are versioned.
 - [x] Build the leak-filtered FineWeb 3-gram LM (`lm-fineweb-3gram`) and run the single frozen test decoding for tracks A1 (**93.45% success / 6.55% system PER**) and C (83.80%).
 - [x] Publish trained checkpoints, LM, and test outputs on GitHub Releases and record the results log (`docs/tomris-hybrid-results.md`).
 - [ ] Write the article using the team's methodology and verified experiment results.
-- [ ] Implement a small reporting module (`reporting.py`) that reads evaluation outputs for GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid and generates model comparison tables and charts for the article, with focused tests.
+- [x] Implement a small reporting module (`reporting.py`) that reads evaluation outputs for GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid and generates model comparison tables and charts for the article, with focused tests (implemented by Davut, #32).
 - [ ] Maintain the existing CI workflow and keep documented verification commands up to date.
 
 ### Davut: dataset, legacy cleanup and pipeline updates
