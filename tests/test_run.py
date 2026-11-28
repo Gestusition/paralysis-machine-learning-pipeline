@@ -675,3 +675,19 @@ def test_main_fetches_and_evaluates_verified_baselines(
     }
     rows = [json.loads(line) for line in saved["GRU (width 96)"].read_text().splitlines()]
     assert len(rows) == summary["n_trials"] and all(r["errors"] == 1 for r in rows)
+
+
+def test_lm_workers_are_capped_by_physical_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    gb = 1_000_000_000
+    assert run_mod.memory_safe_workers(8, 8 * gb) == 3
+    assert run_mod.memory_safe_workers(8, 64 * gb) == 8
+    assert run_mod.memory_safe_workers(4, 2 * gb) == 1
+    assert run_mod.memory_safe_workers(0, None) == 1
+    assert run_mod.memory_safe_workers(6, None) == 6
+    assert run_mod.physical_memory() is None or run_mod.physical_memory() > 0
+
+    def unsupported(name):
+        raise ValueError(name)
+
+    monkeypatch.setattr(run_mod.os, "sysconf", unsupported, raising=False)
+    assert run_mod.physical_memory() is None

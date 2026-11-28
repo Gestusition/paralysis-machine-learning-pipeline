@@ -877,6 +877,34 @@ def write_baseline_predictions(out: Path, records: dict[str, list[dict]]) -> dic
     return paths
 
 
+# One loaded FineWeb 3-gram LM + lexicon is about 1.2 GB of Python objects, and every D2
+# worker loads its own copy next to the one in the main process.
+LM_WORKER_BYTES = 1_500_000_000
+MEMORY_RESERVE_BYTES = 3_000_000_000
+
+
+def physical_memory() -> int | None:
+    """Total physical memory in bytes, or None where ``sysconf`` cannot tell (Windows)."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except AttributeError, ValueError, OSError:
+        return None
+
+
+def memory_safe_workers(requested: int, total_memory: int | None) -> int:
+    """Cap D2 LM workers so their LM copies fit in physical memory.
+
+    Each worker holds a full LM; on an 8 GB machine eight of them exhaust memory and can
+    take the whole computer down, so the worker count is limited to what fits beside a
+    fixed reserve for the main process, the posteriors and the operating system.
+    """
+    requested = max(1, requested)
+    if total_memory is None:
+        return requested
+    fits = (total_memory - MEMORY_RESERVE_BYTES) // LM_WORKER_BYTES
+    return max(1, min(requested, int(fits)))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="run",
@@ -918,7 +946,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--workers",
         type=int,
         default=min(8, os.cpu_count() or 4),
-        help="CPU worker processes for D2 LM beam search.",
+        help="CPU worker processes for D2 LM beam search (capped so that their ~1.2 GB "
+        "LM copies fit in physical memory).",
     )
     parser.add_argument(
         "--samples",
@@ -1054,8 +1083,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     errors_key = "errors"
     if use_lm:
         settings = load_decode_settings(DEFAULT_DECODE_SETTINGS)
+        workers = memory_safe_workers(args.workers, physical_memory())
+        if workers < args.workers:
+            print(
+                f"[run] Using {workers} instead of {args.workers} LM workers: each loads a "
+                f"~1.2 GB LM and this machine has {physical_memory() / 1e9:.0f} GB of memory.",
+                flush=True,
+            )
         print(
-            f"[run] Decoding Tomris-Hybrid with FineWeb 3-gram LM ({args.workers} workers)...",
+            f"[run] Decoding Tomris-Hybrid with FineWeb 3-gram LM ({workers} workers)...",
             flush=True,
         )
         lm_res, decoded_rows = decode_hybrid_lm(
@@ -1066,7 +1102,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             DEFAULT_OVERRIDES,
             settings,
             parameters=hybrid_res.parameters,
-            workers=max(1, args.workers),
+            workers=workers,
         )
         results.append(lm_res)
         display_rows = decoded_rows
