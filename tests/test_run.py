@@ -668,3 +668,10 @@ def test_main_fetches_and_evaluates_verified_baselines(
         "Tomris-Preview (checkpoint missing; download failed)",
     ]
     assert "Skipping Tomris-Fusion" in capsys.readouterr().out
+    saved = {name: Path(path) for name, path in summary["predictions"].items()}
+    assert saved == {
+        "GRU (width 96)": out / "predictions" / "gru-width-96.jsonl",
+        "GRU (width 112)": out / "predictions" / "gru-width-112.jsonl",
+    }
+    rows = [json.loads(line) for line in saved["GRU (width 96)"].read_text().splitlines()]
+    assert len(rows) == summary["n_trials"] and all(r["errors"] == 1 for r in rows)

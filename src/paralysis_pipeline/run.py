@@ -14,6 +14,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -862,6 +863,20 @@ def decode_hybrid_lm(
     return result, decoded_rows
 
 
+def write_baseline_predictions(out: Path, records: dict[str, list[dict]]) -> dict[str, Path]:
+    """Write each baseline's per-trial greedy records for ``reporting --predictions``."""
+    paths = {}
+    if records:
+        directory = out / "predictions"
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, rows in records.items():
+            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+            path = directory / f"{slug}.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            paths[name] = path
+    return paths
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="run",
@@ -1066,6 +1081,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         skipped.append("Tomris-Hybrid D2 LM (fineweb-3gram.json.gz missing)")
 
     first_baseline_records: list[dict] | None = None
+    baseline_records: dict[str, list[dict]] = {}
     if not args.hybrid_only:
         baseline_ds = voice.VoiceDataset(data_dir, DEFAULT_SPLITS, "voice2026-int8_80")
         for spec in DEFAULT_BASELINES:
@@ -1079,6 +1095,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 spec, baseline_ds, eval_ids, device
             )
             results.append(base_res)
+            baseline_records[spec.name] = base_records
             if first_baseline_records is None:
                 first_baseline_records = base_records
             print(
@@ -1107,6 +1124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(report_text)
 
     args.out.mkdir(parents=True, exist_ok=True)
+    prediction_paths = write_baseline_predictions(args.out, baseline_records)
     summary_path = args.out / "summary.json"
     html_path = args.out / "report.html"
     summary_payload = {
@@ -1119,6 +1137,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "per_day": day_rows,
         "samples": samples,
         "skipped": skipped,
+        "predictions": {name: path.as_posix() for name, path in prediction_paths.items()},
     }
     summary_path.write_text(json.dumps(summary_payload, indent=2) + "\n", encoding="utf-8")
     html_path.write_text(
@@ -1129,6 +1148,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(f"\n[run] Saved JSON summary: {summary_path}")
     print(f"[run] Saved HTML report : {html_path}")
+    if prediction_paths:
+        print(f"[run] Saved per-trial baseline predictions: {args.out / 'predictions'}")
     return 0
 
 

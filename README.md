@@ -179,7 +179,9 @@ otherwise **CPU**), downloads missing GitHub Release assets (`model-ft-hybrid-tr
 `lm-fineweb-3gram`, `models-2026-baselines`) via `gh` when needed, and prints the model comparison table, per-model
 technical novelties, the 37-day chronological T15 session table (scoring unseen `test` days only
 to prevent data leakage), and sample decoded sentences, while saving `artifacts/run-report/summary.json`
-and `artifacts/run-report/report.html`.
+and `artifacts/run-report/report.html`. Each evaluated baseline's per-trial greedy records go to
+`artifacts/run-report/predictions/<model>.jsonl` (for example `gru-width-96.jsonl`), ready for
+`reporting --predictions`.
 
 ### Comparison tables and charts for the article (`reporting`)
 
@@ -197,8 +199,9 @@ test-ID digest, every trial joins `metadata/trials.csv`, and recomputed rates eq
 `metrics.json`. It writes `comparison.md`/`.csv` (PER, success, WER, session- and trial-level
 bootstrap 95% CIs via `intervals.py`, seed SD, parameters), `per_day.csv`, `report.json` and
 `per_by_model` / `per_by_day` charts (PNG and SVG). Baseline per-day rows and intervals need
-their per-trial predictions, which are not in a release: pass them as
-`--predictions "GRU (width 96)=artifacts/voice-2026-primary/.../predictions.jsonl"`.
+their per-trial predictions, which are not in a release. A full `run` (without `--quick` or
+`--per-day`) writes them; pass them as
+`--predictions "GRU (width 96)=artifacts/run-report/predictions/gru-width-96.jsonl"`.
 
 Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
 [reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh
