@@ -311,7 +311,8 @@ def prepare(
             "block=0 means whole-session grouping"
         ),
     }
-    source["files"] = {p.name: digest(p) for p in sorted((out / "full").glob("*.h5"))}
+    # compact_files skips macOS AppleDouble ``._*`` companions written on exFAT/FAT drives.
+    source["files"] = {p.name: digest(p) for p in data.compact_files(out / "full")}
     source["metadata_sha256"] = digest(out / "metadata/trials.csv")
     source["splits_sha256"] = digest(out / "splits/splits.csv")
     (out / "source.json").write_text(json.dumps(source, indent=2) + "\n", encoding="utf-8")

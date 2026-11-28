@@ -213,3 +213,26 @@ def test_cli_without_prepare_only_downloads(tmp_path, capsys) -> None:
     assert (tmp_path / "t15_neural_data.zip").read_bytes() == PAYLOAD
     assert download.main(["--source", str(tmp_path / "missing.json")], FakeDryad()) == 1
     assert "invalid source record" in capsys.readouterr().out
+
+
+def test_dryad_open_sends_token_only_to_dryad_and_explains_401(monkeypatch) -> None:
+    import urllib.error
+
+    seen = []
+
+    def fake_urlopen(request, timeout):
+        seen.append(request)
+        if request.get_header("Range"):
+            raise urllib.error.HTTPError(request.full_url, 401, "unauthorized", {}, None)
+        return FakeResponse(b"ok", 200)
+
+    monkeypatch.setattr(download.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("DRYAD_TOKEN", " secret ")
+    download.dryad_open(_asset(), 0)
+    assert seen[0].unredirected_hdrs == {"Authorization": "Bearer secret"}
+    assert "Authorization" not in seen[0].headers
+    with pytest.raises(DownloadError, match="HTTP 401; Dryad API downloads need an API token"):
+        download.dryad_open(_asset(), 9)
+    monkeypatch.delenv("DRYAD_TOKEN")
+    download.dryad_open(_asset(), 0)
+    assert seen[-1].unredirected_hdrs == {}

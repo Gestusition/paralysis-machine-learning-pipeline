@@ -85,7 +85,8 @@ uv run --frozen python -m paralysis_pipeline.download --dir artifacts --prepare 
 ```
 
 The downloader takes the Dryad file id, size and SHA-256 from `source.json`, resumes an
-interrupted `.part` download, and refuses a prepared directory whose session files,
+interrupted `.part` download (Dryad requires an API token in `DRYAD_TOKEN`, or place a
+browser-downloaded archive in `--dir`), and refuses a prepared directory whose session files,
 metadata or split table differ from the frozen digests. If the archive is already on
 disk, run `python -m paralysis_pipeline.voice --archive <zip> --out <fresh dir>
 --overrides datasets/voice2026/cue-corrections.json` directly.

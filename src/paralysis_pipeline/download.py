@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import urllib.error
@@ -41,6 +42,12 @@ DEFAULT_OVERRIDES = Path("datasets/voice2026/cue-corrections.json")
 DRYAD_API = "https://datadryad.org/api/v2"
 CHUNK_SIZE = 1 << 20
 USER_AGENT = "paralysis-pipeline-downloader"
+TOKEN_ENV = "DRYAD_TOKEN"
+UNAUTHORIZED_HINT = (
+    "Dryad API downloads need an API token: create API credentials in your Dryad account, "
+    f"export the bearer token as {TOKEN_ENV} and rerun, or download t15_neural_data.zip in a "
+    "browser from the dataset page into --dir and rerun (the file is then verified and reused)"
+)
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -105,17 +112,23 @@ Opener = Callable[[Asset, int], Response]
 
 
 def dryad_open(asset: Asset, offset: int) -> Response:
-    """Open the public Dryad download (following its storage redirect) at ``offset``."""
+    """Open the Dryad download (following its storage redirect) at ``offset``.
+
+    A bearer token from ``DRYAD_TOKEN`` is sent to Dryad only: it is an unredirected
+    header, so it never reaches the signed storage URL the API redirects to.
+    """
     headers = {"User-Agent": USER_AGENT}
     if offset:
         headers["Range"] = f"bytes={offset}-"
+    request = urllib.request.Request(asset.url, headers=headers)
+    if token := os.environ.get(TOKEN_ENV, "").strip():
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
-        return urllib.request.urlopen(
-            urllib.request.Request(asset.url, headers=headers), timeout=60
-        )
+        return urllib.request.urlopen(request, timeout=60)
     except urllib.error.HTTPError as error:
         error.close()
-        raise DownloadError(f"GET {asset.url} failed: HTTP {error.code}") from error
+        hint = f"; {UNAUTHORIZED_HINT}" if error.code in (401, 403) else ""
+        raise DownloadError(f"GET {asset.url} failed: HTTP {error.code}{hint}") from error
     except urllib.error.URLError as error:
         raise DownloadError(f"GET {asset.url} failed: {error.reason}") from error
 

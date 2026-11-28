@@ -133,7 +133,12 @@ This streams `t15_neural_data.zip` (26 GB) from Dryad to `artifacts/`, resumes a
 download, and accepts it only if its size and SHA-256 match
 [`source.json`](datasets/voice2026/source.json). It then runs `voice.py` with the frozen cue
 corrections and fails unless the prepared files, metadata and split table equal the frozen
-digests. Without `--prepare` it only downloads and verifies.
+digests. Without `--prepare` it only downloads and verifies. Dryad's API serves files only
+with an API token: create API credentials in your Dryad account and `export DRYAD_TOKEN=...`
+first (the token is sent to Dryad only, never to the storage redirect). Alternatively download
+`t15_neural_data.zip` in a browser from the
+[dataset page](https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f) into the `--dir`
+folder and rerun; an archive already there is verified and reused.
 
 Unzip `tomris-hybrid-test-outputs.zip` in the project folder first (its paths start with
 `artifacts/`; it holds the frozen decoder settings), then run:
