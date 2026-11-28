@@ -199,7 +199,8 @@ test-ID digest, every trial joins `metadata/trials.csv`, and recomputed rates eq
 `metrics.json`. It writes `comparison.md`/`.csv` (PER, success, WER, session- and trial-level
 bootstrap 95% CIs via `intervals.py`, seed SD, parameters), `per_day.csv`, `report.json` and
 `per_by_model` / `per_by_day` charts (PNG and SVG). Baseline per-day rows and intervals need
-their per-trial predictions, which are not in a release. A full `run` (without `--quick` or
+per-trial predictions, which are not in a release; they appear as separate `(seed 0)` rows so
+that one seed's interval is never shown next to a three-seed mean. A full `run` (without `--quick` or
 `--per-day`) writes them; pass them as
 `--predictions "GRU (width 96)=artifacts/run-report/predictions/gru-width-96.jsonl"`.
 

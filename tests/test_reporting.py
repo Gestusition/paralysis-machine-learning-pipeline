@@ -226,9 +226,13 @@ def test_split_without_test_trials_is_rejected(inputs) -> None:
 def test_baseline_predictions_add_per_day_rows_and_intervals(inputs, tmp_path) -> None:
     path = _jsonl(tmp_path / "gru96.jsonl", [dict(r, errors=5) for r in inputs["_greedy_rows"]])
     report = _build(inputs, predictions={"GRU (width 96)": path})
-    gru = next(r for r in report["models"] if r.name == "GRU (width 96)")
-    assert gru.ci_session == [pytest.approx(0.5), pytest.approx(0.5)]
-    assert report["per_day"][1]["GRU (width 96)"] == pytest.approx(0.5)
+    rows = {r.name: r for r in report["models"]}
+    assert rows["GRU (width 96)"].seeds == 3 and rows["GRU (width 96)"].ci_session is None
+    seed0 = rows["GRU (width 96) (seed 0)"]
+    assert seed0.seeds == 1 and seed0.per == pytest.approx(0.5)
+    assert seed0.ci_session == [pytest.approx(0.5), pytest.approx(0.5)]
+    assert seed0.parameters == rows["GRU (width 96)"].parameters
+    assert report["per_day"][1]["GRU (width 96) (seed 0)"] == pytest.approx(0.5)
     with pytest.raises(reporting.ReportError, match="unknown baseline labels"):
         _build(inputs, predictions={"LSTM": path})
     with pytest.raises(reporting.ReportError, match="cannot read"):

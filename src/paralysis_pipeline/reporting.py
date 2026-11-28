@@ -11,8 +11,10 @@ Nothing is trained or decoded. Inputs:
   for the parameter count.
 * The 2026 baselines (GRU-96, GRU-112, Tomris-Preview, Tomris-Fusion): the frozen audit
   record ``docs/evidence/voice-2026-audit.json``, which holds every comparison ledger and the
-  registered three-seed groups. Optional per-trial ``predictions.jsonl`` files
-  (``--predictions LABEL=PATH``) add per-day rows and bootstrap intervals for a baseline.
+  registered three-seed groups. Optional per-trial seed-0 ``predictions.jsonl`` files
+  (``--predictions LABEL=PATH``, written by ``run``) add a separate ``LABEL (seed 0)`` row
+  with bootstrap intervals and a per-day column. The intervals belong to that one seed, so
+  they are never attached to the three-seed mean row.
 
 Before any table is written, every per-trial file must cover exactly the frozen test IDs of
 ``datasets/voice2026/splits/splits.csv``, every ledger must carry the same test-ID digest,
@@ -53,6 +55,7 @@ BASELINE_FAMILIES = {
 }
 HYBRID_D2 = "Tomris-Hybrid (A1, D2 LM)"
 HYBRID_D0 = "Tomris-Hybrid (A1, D0 greedy)"
+SEED0_SUFFIX = " (seed 0)"
 TOLERANCE = 1e-9
 
 
@@ -383,7 +386,7 @@ def build_report(
         raise ReportError(
             f"unknown baseline labels {sorted(unknown)}; use {list(BASELINE_FAMILIES)}"
         )
-    per_trial |= {name: read_jsonl(path) for name, path in predictions.items()}
+    per_trial |= {name + SEED0_SUFFIX: read_jsonl(path) for name, path in predictions.items()}
     for name, records in per_trial.items():
         check_test_ids(name, records, test_ids)
     days = join_metadata([r for records in per_trial.values() for r in records], metadata)
@@ -420,12 +423,20 @@ def build_report(
         ),
     ]
     baselines = baseline_rows(ledger, test_ids, n_train_sessions)
-    for row in baselines:
-        if row.name in predictions:
-            records = per_trial[row.name]
-            row.ci_session = _interval(records, "per", "session", resamples, seed)
-            row.ci_trial = _interval(records, "per", "trial", resamples, seed)
     rows += baselines
+    rows += [
+        per_trial_row(
+            row.name + SEED0_SUFFIX,
+            "1 seed (s0), train-only, greedy CTC, per-trial predictions",
+            per_trial[row.name + SEED0_SUFFIX],
+            "per",
+            parameters=row.parameters,
+            resamples=resamples,
+            seed=seed,
+        )
+        for row in baselines
+        if row.name in predictions
+    ]
     series = {
         name: (records, "system_errors" if name == HYBRID_D2 else "errors")
         for name, records in per_trial.items()
