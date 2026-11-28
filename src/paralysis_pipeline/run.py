@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import html
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
@@ -117,24 +119,37 @@ class BaselineSpec:
     checkpoint: Path
     representation: str = "voice2026-int8_80"
     protocol: str = "Train-only, greedy CTC (seed 0)"
+    asset: str | None = None
+    """File name in the ``BASELINE_RELEASE`` GitHub Release."""
+    sha256: str | None = None
+    """Pinned digest, equal to the frozen comparison ledger in docs/evidence."""
 
 
+BASELINE_RELEASE = "models-2026-baselines"
 DEFAULT_BASELINES: tuple[BaselineSpec, ...] = (
     BaselineSpec(
         name="GRU (width 96)",
         checkpoint=Path("artifacts/voice-2026-primary/gru-s0-lr0.001/best.pt"),
+        asset="gru96-s0.pt",
+        sha256="9b45650db6e29c4206c0c9abbc5ab81de7d2806d1c99afe2a20513078443f911",
     ),
     BaselineSpec(
         name="GRU (width 112)",
         checkpoint=Path("artifacts/voice-2026-fusion/gru112-s0-lr0.001/best.pt"),
+        asset="gru112-s0.pt",
+        sha256="b9814d2724c335fc51b32167ce4c767a9c9f830c551359d58b3d2cfe518a4e17",
     ),
     BaselineSpec(
         name="Tomris-Fusion",
         checkpoint=Path("artifacts/voice-2026-fusion/tomris-fusion-s0-lr0.003/best.pt"),
+        asset="tomris-fusion-s0.pt",
+        sha256="a3dfd4b8409ace12d99085cdbc7fbb66274b76d8a9131ad392ca5418d9a6b3be",
     ),
     BaselineSpec(
         name="Tomris-Preview",
         checkpoint=Path("artifacts/voice-2026-primary/tomris-preview-s0-lr0.003/best.pt"),
+        asset="tomris-preview-s0.pt",
+        sha256="06040d191e9fd24fded1a7dbaff649b7860e5a383b749fd570b774103c5158a2",
     ),
 )
 
@@ -316,6 +331,63 @@ def ensure_release_asset(
     return result.returncode == 0 and target.exists()
 
 
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def ensure_baseline_checkpoint(
+    spec: BaselineSpec,
+    *,
+    release: str = BASELINE_RELEASE,
+    repo: str = REPO_SLUG,
+    download: bool = True,
+    runner=subprocess.run,
+) -> str | None:
+    """Make ``spec.checkpoint`` a verified copy of the pinned release asset.
+
+    Returns ``None`` when the checkpoint is ready, otherwise why it was skipped. A local
+    file with the wrong SHA-256 is never evaluated; it is replaced only by a download
+    whose digest matches the pin. Downloads go to a temporary directory next to the
+    target, because ``gh release download`` names files after the asset, not the path.
+    """
+    target = spec.checkpoint
+    if target.exists():
+        if spec.sha256 is None or _sha256(target) == spec.sha256:
+            return None
+        reason = "local checkpoint SHA-256 mismatch"
+    else:
+        reason = "checkpoint missing"
+    if spec.asset is None or spec.sha256 is None:
+        return reason
+    if not download:
+        return f"{reason}; downloads disabled (--no-download)"
+    if shutil.which("gh") is None:
+        return f"{reason}; gh CLI not found to download release '{release}'"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".download-") as staging:
+        command = [
+            "gh",
+            "release",
+            "download",
+            release,
+            "--repo",
+            repo,
+            "--pattern",
+            spec.asset,
+            "--dir",
+            staging,
+            "--clobber",
+        ]
+        downloaded = Path(staging) / spec.asset
+        if runner(command, check=False).returncode != 0 or not downloaded.exists():
+            return f"{reason}; download of '{spec.asset}' from '{release}' failed"
+        if _sha256(downloaded) != spec.sha256:
+            return f"{reason}; downloaded '{spec.asset}' failed SHA-256 verification"
+        downloaded.replace(target)
+    return None
+
+
 def per_day_breakdown(
     records: Sequence[dict],
     *,
@@ -460,7 +532,7 @@ def format_terminal_report(
     )
     if skipped:
         lines.append("")
-        lines.append("  Skipped (checkpoint not found locally): " + ", ".join(skipped))
+        lines.append("  Skipped: " + ", ".join(skipped))
     novelties = novelty_entries(results)
     if novelties:
         lines.extend(["", "  Model Technical Novelties & Architectures:"])
@@ -997,8 +1069,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.hybrid_only:
         baseline_ds = voice.VoiceDataset(data_dir, DEFAULT_SPLITS, "voice2026-int8_80")
         for spec in DEFAULT_BASELINES:
-            if not spec.checkpoint.exists():
-                skipped.append(spec.name)
+            problem = ensure_baseline_checkpoint(spec, download=download)
+            if problem is not None:
+                print(f"[run] Skipping {spec.name}: {problem}", flush=True)
+                skipped.append(f"{spec.name} ({problem})")
                 continue
             print(f"[run] Evaluating {spec.name} on {len(eval_ids)} trials...", flush=True)
             base_res, base_records = evaluate_baseline_checkpoint(

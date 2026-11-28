@@ -120,6 +120,7 @@ gh release download results-hybrid-test --repo Gestusition/paralysis-machine-lea
 | `model-ft-hybrid-trainval-s0` | final model, test A1 93.45% | `a1a14566…e6b618` |
 | `lm-fineweb-3gram` | FineWeb trigram LM used for decoding | `22f50107…347f` |
 | `results-hybrid-test` | test outputs; the numbers can be recomputed without a GPU | `7434323c…e7b7` |
+| `models-2026-baselines` | seed-0 GRU-96, GRU-112, Tomris-Fusion and Tomris-Preview checkpoints (not retrained) used by `run` | `9b45650d…`, `b9814d27…`, `a3dfd4b8…`, `06040d19…` (`SHA256SUMS`) |
 | `model-hybrid-s0`, `model-s1-gru-recipe-s0` | earlier models, kept unchanged | see [results](docs/tomris-hybrid-results.md#sharing-the-checkpoint) |
 
 **Prepare the 2026 neural data and reproduce the test number:**
@@ -159,14 +160,18 @@ run --hybrid-only  # Main final model (ft-hybrid-trainval-s0) only
 `run` reads the prepared data from the plan's `datasets/voice2026/full` or, if that is absent,
 from `artifacts/voice-source/full` (where the preparation command above writes); pass
 `--data <prepared>/full` for any other location. `--quick` / `--per-day` results are labelled as a
-partial sample and are not the official 1,750-trial test numbers. `run` needs PyTorch, which
+partial sample and are not the official 1,750-trial test numbers. The four baseline
+checkpoints are fetched from `models-2026-baselines` into the `artifacts/voice-2026-*/…/best.pt`
+paths and used only if their SHA-256 matches the pinned digests (equal to the frozen comparison
+ledgers); a mismatching local file is never evaluated, and skipped baselines are listed with the
+reason. `run` needs PyTorch, which
 `uv sync --locked` installs (for a wheel install, use the `training` extra).
 
 If the virtual environment is not activated, invoke it via `uv run run`. `run` automatically
 selects the fastest available accelerator (**CUDA** on Windows/Linux NVIDIA GPUs, including
 auto-switching to `artifacts/.venv-gpu` when present; **Apple Silicon MPS** on macOS M-series;
 otherwise **CPU**), downloads missing GitHub Release assets (`model-ft-hybrid-trainval-s0`,
-`lm-fineweb-3gram`) via `gh` when needed, and prints the model comparison table, per-model
+`lm-fineweb-3gram`, `models-2026-baselines`) via `gh` when needed, and prints the model comparison table, per-model
 technical novelties, the 37-day chronological T15 session table (scoring unseen `test` days only
 to prevent data leakage), and sample decoded sentences, while saving `artifacts/run-report/summary.json`
 and `artifacts/run-report/report.html`.

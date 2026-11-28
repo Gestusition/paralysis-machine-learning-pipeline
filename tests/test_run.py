@@ -257,7 +257,7 @@ def test_per_day_breakdown_and_samples_and_reports() -> None:
     assert "* Tomris-Hybrid (A1, D2 + LM) —" in text
     assert "93.50%" in text
     assert "Day-State Encoder (DSE)" in text
-    assert "Skipped (checkpoint not found locally): Tomris-Preview" in text
+    assert "Skipped: Tomris-Preview" in text
 
     html_doc = run_mod.render_html_report(
         results, days, samples, device_label="CUDA (RTX 4060)", mode_label="Quick"
@@ -468,9 +468,8 @@ class _StubVoiceDataset:
         return SimpleNamespace(session=self.sessions[trial_id])
 
 
-def test_main_end_to_end_with_stubbed_models(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
-) -> None:
+def _stub_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, dict]:
+    """Workspace with stub data, a stub Hybrid evaluator and a tiny two-trial test split."""
     from paralysis_pipeline import voice
 
     root = _main_workspace(tmp_path, monkeypatch)
@@ -520,6 +519,13 @@ def test_main_end_to_end_with_stubbed_models(
         return result, records, {}
 
     monkeypatch.setattr(run_mod, "evaluate_hybrid_checkpoint", fake_hybrid)
+    return root, checkpoint, calls
+
+
+def test_main_end_to_end_with_stubbed_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    root, checkpoint, calls = _stub_main(tmp_path, monkeypatch)
     out = root / "report"
     code = run_mod.main(
         ["--device", "cpu", "--no-download", "--no-lm", "--per-day", "1", "--out", str(out)]
@@ -535,3 +541,130 @@ def test_main_end_to_end_with_stubbed_models(
     assert [day["split"] for day in summary["per_day"]] == ["train", "test", "test"]
     assert (out / "report.html").read_text(encoding="utf-8").startswith("<!doctype html>")
     assert "Data:" in capsys.readouterr().out
+
+
+def _baseline(tmp_path: Path, body: bytes = b"weights") -> run_mod.BaselineSpec:
+    import hashlib
+
+    return run_mod.BaselineSpec(
+        name="GRU (width 96)",
+        checkpoint=tmp_path / "artifacts/voice-2026-primary/gru-s0-lr0.001/best.pt",
+        asset="gru96-s0.pt",
+        sha256=hashlib.sha256(body).hexdigest(),
+    )
+
+
+def _fake_gh(body: bytes, calls: list, returncode: int = 0):
+    def runner(command, check):
+        calls.append(command)
+        if returncode == 0:
+            directory = Path(command[command.index("--dir") + 1])
+            (directory / command[command.index("--pattern") + 1]).write_bytes(body)
+        return SimpleNamespace(returncode=returncode)
+
+    return runner
+
+
+def test_default_baselines_pin_release_assets_matching_the_frozen_ledgers() -> None:
+    ledger = json.loads(Path("docs/evidence/voice-2026-audit.json").read_text(encoding="utf-8"))
+    frozen = {
+        name: digest
+        for comparison in ledger["final_comparisons"].values()
+        for name, digest in comparison.get("checkpoints", {}).items()
+    }
+    assets = [spec.asset for spec in run_mod.DEFAULT_BASELINES]
+    assert len(set(assets)) == len(assets) == 4
+    for spec in run_mod.DEFAULT_BASELINES:
+        assert spec.checkpoint.name == "best.pt"
+        assert frozen[spec.checkpoint.parent.name] == spec.sha256
+
+
+def test_baseline_checkpoint_is_downloaded_verified_and_placed(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(run_mod.shutil, "which", lambda _name: "gh")
+    spec, calls = _baseline(tmp_path), []
+    assert run_mod.ensure_baseline_checkpoint(spec, runner=_fake_gh(b"weights", calls)) is None
+    assert spec.checkpoint.read_bytes() == b"weights"
+    command = calls[0]
+    assert command[:4] == ["gh", "release", "download", "models-2026-baselines"]
+    assert command[command.index("--pattern") + 1] == "gru96-s0.pt"
+    assert sorted(p.name for p in spec.checkpoint.parent.iterdir()) == ["best.pt"]
+    # A verified local copy is reused without another download.
+    assert run_mod.ensure_baseline_checkpoint(spec, runner=_fake_gh(b"x", calls)) is None
+    assert len(calls) == 1
+
+
+def test_corrupt_local_baseline_is_replaced_only_by_a_verified_download(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(run_mod.shutil, "which", lambda _name: "gh")
+    spec, calls = _baseline(tmp_path), []
+    spec.checkpoint.parent.mkdir(parents=True)
+    spec.checkpoint.write_bytes(b"tampered")
+    problem = run_mod.ensure_baseline_checkpoint(spec, download=False)
+    assert problem == "local checkpoint SHA-256 mismatch; downloads disabled (--no-download)"
+    problem = run_mod.ensure_baseline_checkpoint(spec, runner=_fake_gh(b"wrong", calls))
+    assert "failed SHA-256 verification" in problem
+    assert spec.checkpoint.read_bytes() == b"tampered"
+    assert sorted(p.name for p in spec.checkpoint.parent.iterdir()) == ["best.pt"]
+    assert run_mod.ensure_baseline_checkpoint(spec, runner=_fake_gh(b"weights", calls)) is None
+    assert spec.checkpoint.read_bytes() == b"weights"
+
+
+def test_baseline_download_failures_are_reported(tmp_path, monkeypatch) -> None:
+    spec = _baseline(tmp_path)
+    monkeypatch.setattr(run_mod.shutil, "which", lambda _name: None)
+    assert "gh CLI not found" in run_mod.ensure_baseline_checkpoint(spec)
+    monkeypatch.setattr(run_mod.shutil, "which", lambda _name: "gh")
+    failed = run_mod.ensure_baseline_checkpoint(spec, runner=_fake_gh(b"", [], returncode=1))
+    assert (
+        failed
+        == "checkpoint missing; download of 'gru96-s0.pt' from 'models-2026-baselines' failed"
+    )
+    unpinned = run_mod.BaselineSpec("Local", tmp_path / "local.pt")
+    assert run_mod.ensure_baseline_checkpoint(unpinned) == "checkpoint missing"
+    unpinned.checkpoint.write_bytes(b"anything")
+    assert run_mod.ensure_baseline_checkpoint(unpinned) is None
+
+
+def test_main_fetches_and_evaluates_verified_baselines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    root, _, _ = _stub_main(tmp_path, monkeypatch)
+    ready = {spec.name for spec in run_mod.DEFAULT_BASELINES[:2]}
+    fetched = []
+
+    def fake_ensure(spec, *, download):
+        fetched.append((spec.name, download))
+        return None if spec.name in ready else "checkpoint missing; download failed"
+
+    def fake_baseline(spec, dataset, eval_ids, device):
+        records = [
+            {
+                "trial_id": tid,
+                "session": dataset.info(tid).session,
+                "reference": [1, 2],
+                "hypothesis": [1],
+                "n_reference": 2,
+                "errors": 1,
+            }
+            for tid in eval_ids
+        ]
+        per = 0.5 if spec.name == "GRU (width 96)" else 0.6
+        result = run_mod.ModelResult(
+            spec.name, spec.protocol, 5, len(records), 2 * len(records), per, 1 - per, 0.0, device
+        )
+        return result, records
+
+    monkeypatch.setattr(run_mod, "ensure_baseline_checkpoint", fake_ensure)
+    monkeypatch.setattr(run_mod, "evaluate_baseline_checkpoint", fake_baseline)
+    out = root / "report"
+    assert run_mod.main(["--device", "cpu", "--no-lm", "--out", str(out)]) == 0
+    assert [name for name, _ in fetched] == [s.name for s in run_mod.DEFAULT_BASELINES]
+    assert all(download for _, download in fetched)
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert [r["name"] for r in summary["results"]][1:] == ["GRU (width 96)", "GRU (width 112)"]
+    assert summary["skipped"] == [
+        "Tomris-Fusion (checkpoint missing; download failed)",
+        "Tomris-Preview (checkpoint missing; download failed)",
+    ]
+    assert "Skipping Tomris-Fusion" in capsys.readouterr().out
