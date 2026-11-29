@@ -183,11 +183,11 @@ and `artifacts/run-report/report.html`. Each evaluated baseline's per-trial gree
 `artifacts/run-report/predictions/<model>.jsonl` (for example `gru-width-96.jsonl`), ready for
 `reporting --predictions`.
 
-### Comparison tables and charts for the article (`reporting`)
+### Comparison tables and charts for the article (`report` / `reporting`)
 
 ```sh
 uv sync --locked --extra reporting   # matplotlib for the charts
-python -m paralysis_pipeline.reporting --out artifacts/report
+report --out artifacts/report        # or: python -m paralysis_pipeline.reporting --out artifacts/report
 ```
 
 This only reads frozen outputs; nothing is trained or decoded. It takes Tomris-Hybrid A1

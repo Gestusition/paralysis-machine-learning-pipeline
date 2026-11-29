@@ -22,6 +22,7 @@ reporting = ["matplotlib>=3.10,<4"]
 
 [project.scripts]
 run = "paralysis_pipeline.run:main"
+report = "paralysis_pipeline.reporting:main"
 
 [dependency-groups]
 dev = [

@@ -276,3 +276,10 @@ def test_parameters_are_blank_without_torch(monkeypatch) -> None:
 
     monkeypatch.setattr(builtins, "__import__", without_model)
     assert reporting._count_parameters(TINY, 2) is None
+
+
+def test_missing_hybrid_summary_leaves_parameters_blank(inputs, tmp_path) -> None:
+    report = _build(inputs, hybrid_summary=tmp_path / "missing-summary.json")
+    rows = {r.name: r for r in report["models"]}
+    assert rows[reporting.HYBRID_D2].parameters is None
+    assert rows[reporting.HYBRID_D0].parameters is None

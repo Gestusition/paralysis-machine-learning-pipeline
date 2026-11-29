@@ -680,6 +680,7 @@ def test_main_fetches_and_evaluates_verified_baselines(
 def test_lm_workers_are_capped_by_physical_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     gb = 1_000_000_000
     assert run_mod.memory_safe_workers(8, 8 * gb) == 3
+    assert run_mod.memory_safe_workers(12, 16 * gb) == 12
     assert run_mod.memory_safe_workers(8, 64 * gb) == 8
     assert run_mod.memory_safe_workers(4, 2 * gb) == 1
     assert run_mod.memory_safe_workers(0, None) == 1
@@ -690,4 +691,5 @@ def test_lm_workers_are_capped_by_physical_memory(monkeypatch: pytest.MonkeyPatc
         raise ValueError(name)
 
     monkeypatch.setattr(run_mod.os, "sysconf", unsupported, raising=False)
+    monkeypatch.setattr(run_mod.sys, "platform", "linux")
     assert run_mod.physical_memory() is None

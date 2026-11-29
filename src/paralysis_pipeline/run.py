@@ -879,27 +879,49 @@ def write_baseline_predictions(out: Path, records: dict[str, list[dict]]) -> dic
 
 # One loaded FineWeb 3-gram LM + lexicon is about 1.2 GB of Python objects, and every D2
 # worker loads its own copy next to the one in the main process.
+LOW_MEMORY_BYTES = 16_000_000_000
 LM_WORKER_BYTES = 1_500_000_000
 MEMORY_RESERVE_BYTES = 3_000_000_000
 
 
 def physical_memory() -> int | None:
-    """Total physical memory in bytes, or None where ``sysconf`` cannot tell (Windows)."""
+    """Total physical memory in bytes on POSIX and Windows, or None if unavailable."""
     try:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except AttributeError, ValueError, OSError:
-        return None
+        pass
+    if sys.platform == "win32":  # pragma: no cover - Windows-only ctypes path
+        import ctypes
+
+        class _MemoryStatusEx(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = _MemoryStatusEx(dwLength=ctypes.sizeof(_MemoryStatusEx))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return int(status.ullTotalPhys)
+    return None
 
 
 def memory_safe_workers(requested: int, total_memory: int | None) -> int:
-    """Cap D2 LM workers so their LM copies fit in physical memory.
+    """Cap D2 LM workers only on low-memory machines (< 16 GB RAM).
 
     Each worker holds a full LM; on an 8 GB machine eight of them exhaust memory and can
-    take the whole computer down, so the worker count is limited to what fits beside a
-    fixed reserve for the main process, the posteriors and the operating system.
+    take the whole computer down, so machines below ``LOW_MEMORY_BYTES`` are limited to
+    what fits beside a fixed reserve for the main process, posteriors and OS. Machines
+    with at least 16 GB of RAM are never capped.
     """
     requested = max(1, requested)
-    if total_memory is None:
+    if total_memory is None or total_memory >= LOW_MEMORY_BYTES:
         return requested
     fits = (total_memory - MEMORY_RESERVE_BYTES) // LM_WORKER_BYTES
     return max(1, min(requested, int(fits)))
@@ -1083,11 +1105,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     errors_key = "errors"
     if use_lm:
         settings = load_decode_settings(DEFAULT_DECODE_SETTINGS)
-        workers = memory_safe_workers(args.workers, physical_memory())
-        if workers < args.workers:
+        total_memory = physical_memory()
+        workers = memory_safe_workers(args.workers, total_memory)
+        if workers < args.workers and total_memory is not None:
             print(
                 f"[run] Using {workers} instead of {args.workers} LM workers: each loads a "
-                f"~1.2 GB LM and this machine has {physical_memory() / 1e9:.0f} GB of memory.",
+                f"~1.2 GB LM and this machine has {total_memory / 1e9:.0f} GB of memory.",
                 flush=True,
             )
         print(

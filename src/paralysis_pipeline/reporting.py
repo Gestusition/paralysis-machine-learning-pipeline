@@ -326,7 +326,7 @@ def write_charts(rows: Sequence[ModelRow], days: Sequence[dict], out: Path) -> l
     )
     axis.invert_yaxis()
     axis.set_xlabel("Test phoneme error rate (%), lower is better")
-    axis.set_title("Frozen 2026 test split (1,750 trials)")
+    axis.set_title(f"Frozen 2026 test split ({rows[0].n_trials:,} trials)")
     axis.grid(axis="x", alpha=0.3)
     figure.text(
         0.01,
@@ -398,7 +398,11 @@ def build_report(
         if greedy_metrics_path.exists()
         else {}
     )
-    parameters = json.loads(hybrid_summary.read_text(encoding="utf-8")).get("parameters")
+    parameters = (
+        json.loads(hybrid_summary.read_text(encoding="utf-8")).get("parameters")
+        if hybrid_summary.exists()
+        else None
+    )
     rows = [
         per_trial_row(
             HYBRID_D2,
