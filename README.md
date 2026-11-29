@@ -120,6 +120,7 @@ gh release download results-hybrid-test --repo Gestusition/paralysis-machine-lea
 | `model-ft-hybrid-trainval-s0` | final model, test A1 93.45% | `a1a14566…e6b618` |
 | `lm-fineweb-3gram` | FineWeb trigram LM used for decoding | `22f50107…347f` |
 | `results-hybrid-test` | test outputs; the numbers can be recomputed without a GPU | `7434323c…e7b7` |
+| `models-2026-baselines` | seed-0 GRU-96, GRU-112, Tomris-Fusion and Tomris-Preview checkpoints (not retrained) used by `run` | `9b45650d…`, `b9814d27…`, `a3dfd4b8…`, `06040d19…` (`SHA256SUMS`) |
 | `model-hybrid-s0`, `model-s1-gru-recipe-s0` | earlier models, kept unchanged | see [results](docs/tomris-hybrid-results.md#sharing-the-checkpoint) |
 
 **Prepare the 2026 neural data and reproduce the test number:**
@@ -132,7 +133,12 @@ This streams `t15_neural_data.zip` (26 GB) from Dryad to `artifacts/`, resumes a
 download, and accepts it only if its size and SHA-256 match
 [`source.json`](datasets/voice2026/source.json). It then runs `voice.py` with the frozen cue
 corrections and fails unless the prepared files, metadata and split table equal the frozen
-digests. Without `--prepare` it only downloads and verifies.
+digests. Without `--prepare` it only downloads and verifies. Dryad's API serves files only
+with an API token: create API credentials in your Dryad account and `export DRYAD_TOKEN=...`
+first (the token is sent to Dryad only, never to the storage redirect). Alternatively download
+`t15_neural_data.zip` in a browser from the
+[dataset page](https://datadryad.org/dataset/doi:10.5061/dryad.2280gb64f) into the `--dir`
+folder and rerun; an archive already there is verified and reused.
 
 Unzip `tomris-hybrid-test-outputs.zip` in the project folder first (its paths start with
 `artifacts/`; it holds the frozen decoder settings), then run:
@@ -156,14 +162,47 @@ run --no-lm        # Neural models only (skip FineWeb 3-gram LM beam search)
 run --hybrid-only  # Main final model (ft-hybrid-trainval-s0) only
 ```
 
+`run` reads the prepared data from the plan's `datasets/voice2026/full` or, if that is absent,
+from `artifacts/voice-source/full` (where the preparation command above writes); pass
+`--data <prepared>/full` for any other location. `--quick` / `--per-day` results are labelled as a
+partial sample and are not the official 1,750-trial test numbers. The four baseline
+checkpoints are fetched from `models-2026-baselines` into the `artifacts/voice-2026-*/…/best.pt`
+paths and used only if their SHA-256 matches the pinned digests (equal to the frozen comparison
+ledgers); a mismatching local file is never evaluated, and skipped baselines are listed with the
+reason. `run` needs PyTorch, which
+`uv sync --locked` installs (for a wheel install, use the `training` extra).
+
 If the virtual environment is not activated, invoke it via `uv run run`. `run` automatically
 selects the fastest available accelerator (**CUDA** on Windows/Linux NVIDIA GPUs, including
 auto-switching to `artifacts/.venv-gpu` when present; **Apple Silicon MPS** on macOS M-series;
 otherwise **CPU**), downloads missing GitHub Release assets (`model-ft-hybrid-trainval-s0`,
-`lm-fineweb-3gram`) via `gh` when needed, and prints the model comparison table, per-model
+`lm-fineweb-3gram`, `models-2026-baselines`) via `gh` when needed, and prints the model comparison table, per-model
 technical novelties, the 37-day chronological T15 session table (scoring unseen `test` days only
 to prevent data leakage), and sample decoded sentences, while saving `artifacts/run-report/summary.json`
-and `artifacts/run-report/report.html`.
+and `artifacts/run-report/report.html`. Each evaluated baseline's per-trial greedy records go to
+`artifacts/run-report/predictions/<model>.jsonl` (for example `gru-width-96.jsonl`), ready for
+`reporting --predictions`.
+
+### Comparison tables and charts for the article (`report` / `reporting`)
+
+```sh
+uv sync --locked --extra reporting   # matplotlib for the charts
+report --out artifacts/report        # or: python -m paralysis_pipeline.reporting --out artifacts/report
+```
+
+This only reads frozen outputs; nothing is trained or decoded. It takes Tomris-Hybrid A1
+(`decode-A1/decoded.jsonl` and the greedy `predictions.jsonl` from the unzipped
+`results-hybrid-test` release) and the three-seed baseline results from the
+[audit record](docs/evidence/voice-2026-audit.json). It refuses to write anything unless every
+per-trial file covers exactly the frozen 1,750 test IDs, every comparison ledger carries the same
+test-ID digest, every trial joins `metadata/trials.csv`, and recomputed rates equal the released
+`metrics.json`. It writes `comparison.md`/`.csv` (PER, success, WER, session- and trial-level
+bootstrap 95% CIs via `intervals.py`, seed SD, parameters), `per_day.csv`, `report.json` and
+`per_by_model` / `per_by_day` charts (PNG and SVG). Baseline per-day rows and intervals need
+per-trial predictions, which are not in a release; they appear as separate `(seed 0)` rows so
+that one seed's interval is never shown next to a three-seed mean. A full `run` (without `--quick` or
+`--per-day`) writes them; pass them as
+`--predictions "GRU (width 96)=artifacts/run-report/predictions/gru-width-96.jsonl"`.
 
 Lazy `VoiceDataset` access bounds memory by batches and a file cache. The
 [reproduction guide](docs/model-2026-method.md#reproduce-and-hand-off) covers a fresh
@@ -178,7 +217,7 @@ metadata, split assignments and experiment plans are versioned.
 | Team member | Responsibility | Modules / Deliverables | Status |
 |---|---|---|---|
 | **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, one-command live runner (`run`), PR audit, bug fixes, and E2E verification | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, `run.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py`, `tests/test_run.py` | Completed; [verification](docs/team-verification.md) |
-| **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article & reporting module open |
+| **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article open |
 | **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs and all-model presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py`, `intervals.py` | Completed (2026 dataset with heavy additions from Kıraç); [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27) |
 
 ### Kıraç: architecture design, core models, pipeline and verification
@@ -203,7 +242,7 @@ metadata, split assignments and experiment plans are versioned.
 - [x] Build the leak-filtered FineWeb 3-gram LM (`lm-fineweb-3gram`) and run the single frozen test decoding for tracks A1 (**93.45% success / 6.55% system PER**) and C (83.80%).
 - [x] Publish trained checkpoints, LM, and test outputs on GitHub Releases and record the results log (`docs/tomris-hybrid-results.md`).
 - [ ] Write the article using the team's methodology and verified experiment results.
-- [ ] Implement a small reporting module (`reporting.py`) that reads evaluation outputs for GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid and generates model comparison tables and charts for the article, with focused tests.
+- [x] Implement a small reporting module (`reporting.py`) that reads evaluation outputs for GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid and generates model comparison tables and charts for the article, with focused tests (implemented by Davut, #32).
 - [ ] Maintain the existing CI workflow and keep documented verification commands up to date.
 
 ### Davut: dataset, legacy cleanup and pipeline updates

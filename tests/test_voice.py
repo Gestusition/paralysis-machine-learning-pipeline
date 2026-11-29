@@ -189,3 +189,20 @@ def test_real_2026_interface_trains_and_freezes_identical_final_ids(prepared_voi
     assert len(final["test_ids"]) == 2
     assert {r["provenance"]["dataset"] for r in final["results"].values()} == {"t15-voice2026"}
     assert len({r["test_ids_sha256"] for r in final["results"].values()}) == 1
+
+
+def test_preparation_ignores_appledouble_files_on_external_drives(
+    voice_source, tmp_path, monkeypatch
+):
+    archive, manifest = voice_source
+    out = tmp_path / "exfat"
+    write_csv = voice._write_csv
+
+    def with_appledouble(path, rows):
+        # macOS writes these companions next to new files on exFAT/FAT volumes.
+        (out / "full" / "._t15.2023.08.11.h5").write_bytes(b"\x00\x05\x16\x07")
+        write_csv(path, rows)
+
+    monkeypatch.setattr(voice, "_write_csv", with_appledouble)
+    report = voice.prepare(archive, out, manifest)
+    assert report["files"] and not any(name.startswith("._") for name in report["files"])

@@ -10,18 +10,19 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-
-import torch
 
 REPO_SLUG = "Gestusition/paralysis-machine-learning-pipeline"
 DEFAULT_PLAN = Path("experiments/tomris-hybrid-2026.json")
@@ -34,6 +35,9 @@ DEFAULT_METADATA = Path("datasets/voice2026/metadata/trials.csv")
 DEFAULT_SPLITS = Path("datasets/voice2026/splits/splits.csv")
 DEFAULT_OVERRIDES = Path("datasets/voice2026/cue-corrections.json")
 DEFAULT_OUT = Path("artifacts/run-report")
+# Where ``python -m paralysis_pipeline.download --prepare artifacts/voice-source`` writes.
+DEFAULT_PREPARED = Path("artifacts/voice-source/full")
+FULL_TEST_TRIALS = 1750
 
 # Frozen D2 validation-selected settings for ft-hybrid-trainval-s0 (docs/tomris-hybrid-results.md).
 FROZEN_D2_SETTINGS = {"blank_penalty": 1.0, "lm_weight": 1.5, "word_bonus": 1.0}
@@ -116,24 +120,37 @@ class BaselineSpec:
     checkpoint: Path
     representation: str = "voice2026-int8_80"
     protocol: str = "Train-only, greedy CTC (seed 0)"
+    asset: str | None = None
+    """File name in the ``BASELINE_RELEASE`` GitHub Release."""
+    sha256: str | None = None
+    """Pinned digest, equal to the frozen comparison ledger in docs/evidence."""
 
 
+BASELINE_RELEASE = "models-2026-baselines"
 DEFAULT_BASELINES: tuple[BaselineSpec, ...] = (
     BaselineSpec(
         name="GRU (width 96)",
         checkpoint=Path("artifacts/voice-2026-primary/gru-s0-lr0.001/best.pt"),
+        asset="gru96-s0.pt",
+        sha256="9b45650db6e29c4206c0c9abbc5ab81de7d2806d1c99afe2a20513078443f911",
     ),
     BaselineSpec(
         name="GRU (width 112)",
         checkpoint=Path("artifacts/voice-2026-fusion/gru112-s0-lr0.001/best.pt"),
+        asset="gru112-s0.pt",
+        sha256="b9814d2724c335fc51b32167ce4c767a9c9f830c551359d58b3d2cfe518a4e17",
     ),
     BaselineSpec(
         name="Tomris-Fusion",
         checkpoint=Path("artifacts/voice-2026-fusion/tomris-fusion-s0-lr0.003/best.pt"),
+        asset="tomris-fusion-s0.pt",
+        sha256="a3dfd4b8409ace12d99085cdbc7fbb66274b76d8a9131ad392ca5418d9a6b3be",
     ),
     BaselineSpec(
         name="Tomris-Preview",
         checkpoint=Path("artifacts/voice-2026-primary/tomris-preview-s0-lr0.003/best.pt"),
+        asset="tomris-preview-s0.pt",
+        sha256="06040d191e9fd24fded1a7dbaff649b7860e5a383b749fd570b774103c5158a2",
     ),
 )
 
@@ -153,6 +170,44 @@ class ModelResult:
     is_main: bool = False
 
 
+def _torch():
+    """Import PyTorch lazily so ``run --help`` and error messages work without it."""
+    try:
+        import torch
+    except ImportError as error:
+        raise SystemExit(
+            "run needs PyTorch, which is part of the 'training' extra. Install it with\n"
+            "  uv sync --locked            (from the repository root), or\n"
+            "  pip install 'paralysis-machine-learning-pipeline[training]'"
+        ) from error
+    return torch
+
+
+def resolve_data_dir(requested: Path | None, plan_data: str | Path) -> Path | None:
+    """Return the prepared ``full`` directory to evaluate, or None when none exists.
+
+    An explicit ``--data`` wins. Otherwise the plan's ``data`` path is tried first, then the
+    directory the README preparation command creates (``artifacts/voice-source/full``).
+    """
+    if requested is not None:
+        return requested if requested.exists() else None
+    for candidate in (Path(plan_data), DEFAULT_PREPARED):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def describe_mode(per_day: int | None, n_trials: int | None = None) -> str:
+    """Label the run so a quick sample is never mistaken for the official test result."""
+    if not per_day:
+        return f"Full test split ({FULL_TEST_TRIALS:,} trials)"
+    count = f", {n_trials} trials" if n_trials is not None else ""
+    return (
+        f"Quick sample ({per_day}/day{count}): partial estimate, "
+        f"not the official {FULL_TEST_TRIALS:,}-trial test result"
+    )
+
+
 def find_gpu_python(root: Path = Path(".")) -> Path | None:
     """Locate a local GPU virtual-environment Python if present and different from current."""
     current = Path(sys.executable).resolve()
@@ -168,7 +223,7 @@ def find_gpu_python(root: Path = Path(".")) -> Path | None:
 
 def _mps_available() -> bool:
     """Return True when Apple Silicon Metal Performance Shaders (MPS) is available."""
-    mps = getattr(torch.backends, "mps", None)
+    mps = getattr(_torch().backends, "mps", None)
     return bool(mps is not None and mps.is_available())
 
 
@@ -178,6 +233,7 @@ def resolve_device(requested: str = "auto") -> tuple[str, str]:
         raise ValueError("device must be auto, cpu, cuda, or mps")
     if requested == "cpu":
         return "cpu", "CPU"
+    torch = _torch()
     has_cuda = torch.cuda.is_available()
     has_mps = _mps_available()
     if requested == "cuda":
@@ -274,6 +330,63 @@ def ensure_release_asset(
     ]
     result = runner(command, check=False)
     return result.returncode == 0 and target.exists()
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def ensure_baseline_checkpoint(
+    spec: BaselineSpec,
+    *,
+    release: str = BASELINE_RELEASE,
+    repo: str = REPO_SLUG,
+    download: bool = True,
+    runner=subprocess.run,
+) -> str | None:
+    """Make ``spec.checkpoint`` a verified copy of the pinned release asset.
+
+    Returns ``None`` when the checkpoint is ready, otherwise why it was skipped. A local
+    file with the wrong SHA-256 is never evaluated; it is replaced only by a download
+    whose digest matches the pin. Downloads go to a temporary directory next to the
+    target, because ``gh release download`` names files after the asset, not the path.
+    """
+    target = spec.checkpoint
+    if target.exists():
+        if spec.sha256 is None or _sha256(target) == spec.sha256:
+            return None
+        reason = "local checkpoint SHA-256 mismatch"
+    else:
+        reason = "checkpoint missing"
+    if spec.asset is None or spec.sha256 is None:
+        return reason
+    if not download:
+        return f"{reason}; downloads disabled (--no-download)"
+    if shutil.which("gh") is None:
+        return f"{reason}; gh CLI not found to download release '{release}'"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".download-") as staging:
+        command = [
+            "gh",
+            "release",
+            "download",
+            release,
+            "--repo",
+            repo,
+            "--pattern",
+            spec.asset,
+            "--dir",
+            staging,
+            "--clobber",
+        ]
+        downloaded = Path(staging) / spec.asset
+        if runner(command, check=False).returncode != 0 or not downloaded.exists():
+            return f"{reason}; download of '{spec.asset}' from '{release}' failed"
+        if _sha256(downloaded) != spec.sha256:
+            return f"{reason}; downloaded '{spec.asset}' failed SHA-256 verification"
+        downloaded.replace(target)
+    return None
 
 
 def per_day_breakdown(
@@ -420,7 +533,7 @@ def format_terminal_report(
     )
     if skipped:
         lines.append("")
-        lines.append("  Skipped (checkpoint not found locally): " + ", ".join(skipped))
+        lines.append("  Skipped: " + ", ".join(skipped))
     novelties = novelty_entries(results)
     if novelties:
         lines.extend(["", "  Model Technical Novelties & Architectures:"])
@@ -750,6 +863,73 @@ def decode_hybrid_lm(
     return result, decoded_rows
 
 
+def write_baseline_predictions(out: Path, records: dict[str, list[dict]]) -> dict[str, Path]:
+    """Write each baseline's per-trial greedy records for ``reporting --predictions``."""
+    paths = {}
+    if records:
+        directory = out / "predictions"
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, rows in records.items():
+            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+            path = directory / f"{slug}.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            paths[name] = path
+    return paths
+
+
+# One loaded FineWeb 3-gram LM + lexicon is about 1.2 GB of Python objects, and every D2
+# worker loads its own copy next to the one in the main process.
+# 14 GB threshold (rather than 16 GB) avoids false positives on 16 GB laptops where an
+# integrated GPU reserves 0.5-2 GB of physical RAM from the OS total.
+LOW_MEMORY_BYTES = 14_000_000_000
+LM_WORKER_BYTES = 1_500_000_000
+MEMORY_RESERVE_BYTES = 3_000_000_000
+
+
+def physical_memory() -> int | None:
+    """Total physical memory in bytes on POSIX and Windows, or None if unavailable."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except AttributeError, ValueError, OSError:
+        pass
+    if sys.platform == "win32":  # pragma: no cover - Windows-only ctypes path
+        import ctypes
+
+        class _MemoryStatusEx(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = _MemoryStatusEx(dwLength=ctypes.sizeof(_MemoryStatusEx))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return int(status.ullTotalPhys)
+    return None
+
+
+def memory_safe_workers(requested: int, total_memory: int | None) -> int:
+    """Cap D2 LM workers only on low-memory machines (< 14 GB reported RAM).
+
+    Each worker holds a full LM; on an 8 GB machine eight of them exhaust memory and can
+    take the whole computer down, so machines below ``LOW_MEMORY_BYTES`` are limited to
+    what fits beside a fixed reserve for the main process, posteriors and OS. Machines
+    with at least 14 GB of reported RAM (including 16 GB systems with iGPU-reserved RAM)
+    are never capped.
+    """
+    requested = max(1, requested)
+    if total_memory is None or total_memory >= LOW_MEMORY_BYTES:
+        return requested
+    fits = (total_memory - MEMORY_RESERVE_BYTES) // LM_WORKER_BYTES
+    return max(1, min(requested, int(fits)))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="run",
@@ -791,7 +971,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--workers",
         type=int,
         default=min(8, os.cpu_count() or 4),
-        help="CPU worker processes for D2 LM beam search.",
+        help="CPU worker processes for D2 LM beam search (capped so that their ~1.2 GB "
+        "LM copies fit in physical memory).",
     )
     parser.add_argument(
         "--samples",
@@ -814,9 +995,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live CLI entry
+def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(raw_argv)
+    torch = _torch()
     if (
         args.device in ("auto", "cuda")
         and not torch.cuda.is_available()
@@ -824,7 +1006,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
         and os.environ.get("PARALYSIS_RUN_NO_REEXEC") != "1"
     ):
         gpu_python = find_gpu_python()
-        if gpu_python is not None:
+        if gpu_python is not None:  # pragma: no cover - needs a second local interpreter
             env = os.environ.copy()
             env["PARALYSIS_RUN_NO_REEXEC"] = "1"
             src_dir = str(Path("src").resolve())
@@ -840,23 +1022,39 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
     if device == "mps":
         os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     per_day = args.per_day if args.per_day is not None else (5 if args.quick else None)
-    mode_label = f"Quick ({per_day}/day)" if per_day else "Full test split (1,750 trials)"
-    print(f"[run] Device: {device_label} | Mode: {mode_label}", flush=True)
+    print(f"[run] Device: {device_label} | Mode: {describe_mode(per_day)}", flush=True)
 
+    from paralysis_pipeline import voice
     from paralysis_pipeline.hybrid_train import load_plan, verify_frozen_plan
-    from paralysis_pipeline.voice import VoiceDataset
 
-    plan = load_plan(DEFAULT_PLAN)
-    verify_frozen_plan(plan)
-    data_dir = args.data if args.data is not None else Path(plan["data"])
-    if not data_dir.exists():
+    if not DEFAULT_PLAN.exists():
         print(
-            f"[run] Prepared dataset not found at {data_dir}.\n"
-            "      Run: python -m paralysis_pipeline.download --dir artifacts "
-            "--prepare artifacts/voice-source",
+            f"[run] Plan not found: {DEFAULT_PLAN}. Run this command from the repository root.",
             file=sys.stderr,
         )
         return 1
+    plan = load_plan(DEFAULT_PLAN)
+    try:
+        verify_frozen_plan(plan)
+    except ValueError as error:
+        print(f"[run] Refusing to evaluate the test split: {error}", file=sys.stderr)
+        return 1
+    data_dir = resolve_data_dir(args.data, plan["data"])
+    if data_dir is None:
+        looked = [args.data] if args.data is not None else [Path(plan["data"]), DEFAULT_PREPARED]
+        print(
+            "[run] Prepared dataset not found (looked at: "
+            + ", ".join(str(p) for p in looked)
+            + ").\n"
+            "      Prepare it with:\n"
+            "        python -m paralysis_pipeline.download --dir artifacts "
+            "--prepare artifacts/voice-source\n"
+            "      then rerun `run` (it finds artifacts/voice-source/full automatically), "
+            "or pass --data <prepared>/full.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"[run] Data: {data_dir}", flush=True)
 
     download = not args.no_download
     if not DEFAULT_HYBRID_CHECKPOINT.exists():
@@ -877,10 +1075,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
         return 1
 
     sentences = load_sentences(DEFAULT_METADATA)
-    hybrid_ds = VoiceDataset(data_dir, DEFAULT_SPLITS, plan["representation"])
+    hybrid_ds = voice.VoiceDataset(data_dir, DEFAULT_SPLITS, plan["representation"])
     all_test_ids = hybrid_ds.ids("test")
     session_map = {tid: hybrid_ds.info(tid).session for tid in all_test_ids}
     eval_ids, context_ids = select_trial_ids(all_test_ids, session_map, per_day=per_day)
+    mode_label = describe_mode(per_day, len(eval_ids))
 
     results: list[ModelResult] = []
     skipped: list[str] = []
@@ -909,8 +1108,16 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
     errors_key = "errors"
     if use_lm:
         settings = load_decode_settings(DEFAULT_DECODE_SETTINGS)
+        total_memory = physical_memory()
+        workers = memory_safe_workers(args.workers, total_memory)
+        if workers < args.workers and total_memory is not None:
+            print(
+                f"[run] Using {workers} instead of {args.workers} LM workers: each loads a "
+                f"~1.2 GB LM and this machine has {total_memory / 1e9:.0f} GB of memory.",
+                flush=True,
+            )
         print(
-            f"[run] Decoding Tomris-Hybrid with FineWeb 3-gram LM ({args.workers} workers)...",
+            f"[run] Decoding Tomris-Hybrid with FineWeb 3-gram LM ({workers} workers)...",
             flush=True,
         )
         lm_res, decoded_rows = decode_hybrid_lm(
@@ -921,7 +1128,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
             DEFAULT_OVERRIDES,
             settings,
             parameters=hybrid_res.parameters,
-            workers=max(1, args.workers),
+            workers=workers,
         )
         results.append(lm_res)
         display_rows = decoded_rows
@@ -936,17 +1143,21 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
         skipped.append("Tomris-Hybrid D2 LM (fineweb-3gram.json.gz missing)")
 
     first_baseline_records: list[dict] | None = None
+    baseline_records: dict[str, list[dict]] = {}
     if not args.hybrid_only:
-        baseline_ds = VoiceDataset(data_dir, DEFAULT_SPLITS, "voice2026-int8_80")
+        baseline_ds = voice.VoiceDataset(data_dir, DEFAULT_SPLITS, "voice2026-int8_80")
         for spec in DEFAULT_BASELINES:
-            if not spec.checkpoint.exists():
-                skipped.append(spec.name)
+            problem = ensure_baseline_checkpoint(spec, download=download)
+            if problem is not None:
+                print(f"[run] Skipping {spec.name}: {problem}", flush=True)
+                skipped.append(f"{spec.name} ({problem})")
                 continue
             print(f"[run] Evaluating {spec.name} on {len(eval_ids)} trials...", flush=True)
             base_res, base_records = evaluate_baseline_checkpoint(
                 spec, baseline_ds, eval_ids, device
             )
             results.append(base_res)
+            baseline_records[spec.name] = base_records
             if first_baseline_records is None:
                 first_baseline_records = base_records
             print(
@@ -975,17 +1186,20 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
     print(report_text)
 
     args.out.mkdir(parents=True, exist_ok=True)
+    prediction_paths = write_baseline_predictions(args.out, baseline_records)
     summary_path = args.out / "summary.json"
     html_path = args.out / "report.html"
     summary_payload = {
         "device": device_label,
         "mode": mode_label,
+        "partial": bool(per_day),
         "n_trials": len(eval_ids),
         "results": [asdict(r) for r in sorted(results, key=lambda r: r.per)],
         "novelties": novelty_entries(results),
         "per_day": day_rows,
         "samples": samples,
         "skipped": skipped,
+        "predictions": {name: path.as_posix() for name, path in prediction_paths.items()},
     }
     summary_path.write_text(json.dumps(summary_payload, indent=2) + "\n", encoding="utf-8")
     html_path.write_text(
@@ -996,6 +1210,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live C
     )
     print(f"\n[run] Saved JSON summary: {summary_path}")
     print(f"[run] Saved HTML report : {html_path}")
+    if prediction_paths:
+        print(f"[run] Saved per-trial baseline predictions: {args.out / 'predictions'}")
     return 0
 
 

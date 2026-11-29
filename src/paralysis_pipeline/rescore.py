@@ -282,7 +282,7 @@ def _check_test(args) -> None:
             raise SystemExit(str(error)) from error
 
 
-def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wiring
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     nbest = commands.add_parser("nbest")

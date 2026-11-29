@@ -464,6 +464,34 @@ def test_hybrid_a1_end_to_end_cli_chain(tmp_path: Path, monkeypatch: pytest.Monk
     assert rescore_metrics["split"] == "test"
     assert rescore_metrics["track"] == "A1"
 
+    # 7. rescore CLI guards: fresh outputs, matching splits, validation-only settings
+    nbest_common = [
+        "--lm-model", str(ws["lm"]), "--plan", str(ws["plan"]),
+        "--metadata", str(ws["metadata"]), "--splits", str(ws["splits"]),
+        "--overrides", str(ws["overrides"]), "--n", "4", "--beam", "8", "--workers", "1",
+    ]  # fmt: skip
+    val_settings = ["--decode-settings", str(val_decode / "metrics.json")]
+    guards = [
+        (["nbest", "--runs", str(val_eval), "--split", "val", "--out", str(val_nbest),
+          *val_settings], "already exists"),
+        (["nbest", "--runs", str(val_eval), "--split", "test", "--out", str(tmp_path / "g1"),
+          *val_settings], "test trials only"),
+        (["nbest", "--runs", str(val_eval), "--split", "val", "--out", str(tmp_path / "g2"),
+          "--decode-settings", str(test_decode / "metrics.json")], "validation decode_eval"),
+    ]  # fmt: skip
+    for argv, message in guards:
+        with pytest.raises(SystemExit, match=message):
+            rescore.main(argv + nbest_common)
+    score_guards = [
+        (["--nbest", str(val_nbest), "--split", "test"], "n-best split differs"),
+        (["--nbest", str(test_nbest), "--split", "test"], "needs --settings-from"),
+        (["--nbest", str(test_nbest), "--split", "test",
+          "--settings-from", str(test_rescore / "metrics.json")], "must be a validation"),
+    ]  # fmt: skip
+    for argv, message in score_guards:
+        with pytest.raises(SystemExit, match=message):
+            rescore.main(["score", *argv, "--out", str(tmp_path / "g3"), "--plan", str(ws["plan"])])
+
 
 def test_hybrid_track_c_calibration_to_decode_eval_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -508,6 +536,10 @@ def test_hybrid_track_c_calibration_to_decode_eval_cli(
         ]
     )
     assert (calib_val / "steps-2" / "predictions.jsonl").exists()
+    with pytest.raises(SystemExit, match="already exists"):
+        hybrid_calibrate.main(
+            ["--plan", str(ws["plan"]), "--checkpoint", str(checkpoint), "--out", str(calib_val)]
+        )
 
     val_decode = tmp_path / "decode-calib-val"
     decode_eval.main(

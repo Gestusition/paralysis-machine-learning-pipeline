@@ -99,4 +99,12 @@ def test_cli_prints_and_writes_all_intervals(tmp_path, records, capsys) -> None:
     assert printed == json.loads(out.read_text())
     assert printed["n_trials"] == 20 and printed["n_sessions"] == 4
     kinds = {(i["metric"], i["cluster"]) for i in printed["intervals"]}
-    assert kinds == {(m, c) for m in intervals.METRICS for c in intervals.CLUSTERS}
+    assert kinds == {(m, c) for m in intervals.DECODED_METRICS for c in intervals.CLUSTERS}
+
+
+def test_greedy_per_metric_reads_prediction_error_counts(records) -> None:
+    greedy = [dict(r, errors=r["system_errors"] + 1) for r in records]
+    result = intervals.bootstrap_interval(greedy, "per", "session", resamples=200)
+    assert result["estimate"] == pytest.approx(50 / 200)
+    summary = intervals.summarize_intervals(greedy, metrics=["per"], resamples=20)
+    assert [i["metric"] for i in summary["intervals"]] == ["per", "per"]

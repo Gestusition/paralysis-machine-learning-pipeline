@@ -194,7 +194,7 @@ def calibrate(
     return {s: (summarize(r), r, p) for s, (r, p) in results.items()}
 
 
-def main(argv: list[str] | None = None) -> None:  # pragma: no cover - CLI wiring
+def main(argv: list[str] | None = None) -> None:
     from paralysis_pipeline.hybrid_train import _open_dataset, seed_everything
 
     parser = argparse.ArgumentParser(description=__doc__)
