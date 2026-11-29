@@ -879,7 +879,9 @@ def write_baseline_predictions(out: Path, records: dict[str, list[dict]]) -> dic
 
 # One loaded FineWeb 3-gram LM + lexicon is about 1.2 GB of Python objects, and every D2
 # worker loads its own copy next to the one in the main process.
-LOW_MEMORY_BYTES = 16_000_000_000
+# 14 GB threshold (rather than 16 GB) avoids false positives on 16 GB laptops where an
+# integrated GPU reserves 0.5-2 GB of physical RAM from the OS total.
+LOW_MEMORY_BYTES = 14_000_000_000
 LM_WORKER_BYTES = 1_500_000_000
 MEMORY_RESERVE_BYTES = 3_000_000_000
 
@@ -913,12 +915,13 @@ def physical_memory() -> int | None:
 
 
 def memory_safe_workers(requested: int, total_memory: int | None) -> int:
-    """Cap D2 LM workers only on low-memory machines (< 16 GB RAM).
+    """Cap D2 LM workers only on low-memory machines (< 14 GB reported RAM).
 
     Each worker holds a full LM; on an 8 GB machine eight of them exhaust memory and can
     take the whole computer down, so machines below ``LOW_MEMORY_BYTES`` are limited to
     what fits beside a fixed reserve for the main process, posteriors and OS. Machines
-    with at least 16 GB of RAM are never capped.
+    with at least 14 GB of reported RAM (including 16 GB systems with iGPU-reserved RAM)
+    are never capped.
     """
     requested = max(1, requested)
     if total_memory is None or total_memory >= LOW_MEMORY_BYTES:
