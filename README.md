@@ -160,6 +160,7 @@ run                # Full 1,750-trial test split (Tomris-Hybrid A1 D0/D2 + avail
 run --quick        # Fast demo mode: 5 trials per test day (30 trials total)
 run --no-lm        # Neural models only (skip FineWeb 3-gram LM beam search)
 run --hybrid-only  # Main final model (ft-hybrid-trainval-s0) only
+run latex          # Compile article/main.tex into article/main.pdf (no PyTorch or data needed)
 ```
 
 `run` reads the prepared data from the plan's `datasets/voice2026/full` or, if that is absent,
@@ -173,8 +174,8 @@ reason. `run` needs PyTorch, which
 `uv sync --locked` installs (for a wheel install, use the `training` extra).
 
 If the virtual environment is not activated, invoke it via `uv run run`. `run` automatically
-selects the fastest available accelerator (**CUDA** on Windows/Linux NVIDIA GPUs, including
-auto-switching to `artifacts/.venv-gpu` when present; **Apple Silicon MPS** on macOS M-series;
+selects the fastest available accelerator (**NVIDIA CUDA** or **AMD ROCm** on Windows/Linux, then
+**Intel oneAPI XPU** (Arc and Data Center GPUs), then **Apple Silicon MPS** on macOS M-series,
 otherwise **CPU**), downloads missing GitHub Release assets (`model-ft-hybrid-trainval-s0`,
 `lm-fineweb-3gram`, `models-2026-baselines`) via `gh` when needed, and prints the model comparison table, per-model
 technical novelties, the 37-day chronological T15 session table (scoring unseen `test` days only
@@ -182,6 +183,42 @@ to prevent data leakage), and sample decoded sentences, while saving `artifacts/
 and `artifacts/run-report/report.html`. Each evaluated baseline's per-trial greedy records go to
 `artifacts/run-report/predictions/<model>.jsonl` (for example `gru-width-96.jsonl`), ready for
 `reporting --predictions`.
+
+#### GPU backends
+
+| `--device` | Hardware | PyTorch build | Label |
+|---|---|---|---|
+| `auto` (default) | best available, in the order below | any | as below |
+| `cuda` | NVIDIA GPU | CUDA build | `CUDA (<GPU>)` |
+| `rocm` | AMD GPU (Linux, or Windows where AMD supports it) | ROCm build (`torch.version.hip` set) | `AMD ROCm (<GPU>)` |
+| `xpu` / `oneapi` | Intel Arc or Data Center GPU | build with `torch.xpu` | `Intel oneAPI XPU (<GPU>)` |
+| `mps` | Apple Silicon | macOS build | `Apple Silicon MPS (Metal GPU)` |
+| `cpu` | any | any | `CPU` |
+
+ROCm builds of PyTorch drive AMD GPUs through PyTorch's `cuda` device, so `--device rocm` runs on
+`cuda` with an AMD label, and `--device cuda` refuses an AMD-only environment with a hint to use
+`rocm`. The default `uv sync` installs the CPU/CUDA/MPS wheels; for AMD or Intel, install the
+matching PyTorch wheel (see pytorch.org) into `artifacts/.venv-gpu`. When the requested backend
+(or, for `auto`, any GPU) is missing in the current environment, `run` reruns itself with that
+environment's Python. A requested backend that is unavailable everywhere is reported as an
+error, without a traceback. Evaluation only moves checkpoints and tensors with `.to(device)`;
+it uses no CUDA-only calls, so the same code runs on all backends.
+
+#### Building the article PDF (`run latex`)
+
+```sh
+run latex                        # article/main.tex -> article/main.pdf
+run latex --clean                # also remove .aux/.bbl/.blg/.log/... afterwards
+run latex --out-pdf paper.pdf    # also copy the PDF elsewhere
+run latex --regenerate-figures   # rerun article/generate_figures.py first (needs artifacts/report)
+```
+
+`run latex` is dispatched before PyTorch is imported, so it works on a fresh clone without the
+GPU stack or the prepared data. It uses the first TeX toolchain on `PATH`: `tectonic`, `latexmk`,
+`pdflatex` + `bibtex`, or `xelatex` + `bibtex`. It checks that a non-empty PDF was produced and
+prints the engine, time and size. On a TeX error it prints the `!` error lines and exits non-zero;
+without any TeX installation it suggests Tectonic, TeX Live, MacTeX or MiKTeX (or Overleaf).
+`run --latex` is an alias.
 
 ### Comparison tables and charts for the article (`report` / `reporting`)
 
@@ -216,9 +253,9 @@ metadata, split assignments and experiment plans are versioned.
 
 | Team member | Responsibility | Modules / Deliverables | Status |
 |---|---|---|---|
-| **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, one-command live runner (`run`), PR audit, bug fixes, and E2E verification | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, `run.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py`, `tests/test_run.py` | Completed; [verification](docs/team-verification.md) |
-| **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus article writing, results reporting and CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `reporting.py`, `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed; article open |
-| **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs and all-model presentation comparison verification** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py`, `intervals.py` | Completed (2026 dataset with heavy additions from Kıraç); [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27) |
+| **Kıraç** | Core model & pipeline engineering, **Tomris-Hybrid architecture design & experiment plan**, one-command live runner (`run`), PR audit, bug fixes, E2E verification, and **lead author of the LaTeX article draft** | `model.py`, `train.py`, `evaluate.py`, `pipeline.py`, `run.py`, Tomris-Hybrid design & plan (`docs/tomris-hybrid-design.md`, `experiments/tomris-hybrid-2026.json`), PR #26 fixes (`hybrid_train.py`, `decode_eval.py`, `lm_text.py`), `tests/test_rescore.py`, `tests/test_hybrid_e2e.py`, `tests/test_run.py`; `article/` (`main.tex`, `references.bib`, `generate_figures.py`) | Completed; [verification](docs/team-verification.md); article draft in review |
+| **Arda** | **Tomris-Hybrid branch implementation & GPU training** (following Kıraç's design and plan), LM build, frozen test decoding, releases, plus CI maintenance | `hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`, `docs/tomris-hybrid-results.md`, GitHub Releases; `.github/workflows/ci.yml` | Tomris-Hybrid branch & test release completed |
+| **Davut** | Dataset discovery, preparation, splitting and validation; **legacy 2025 cleanup, 2026 downloader update, Tomris-Hybrid bootstrap CIs, all-model presentation comparison verification, article reporting module, and `run` GPU backends and article build** | `voice.py`, `data.py`, `preprocessing.py`, `split.py`, `dataset.py`, `download.py`, `intervals.py`, `reporting.py` (`report` / `reporting` CLI); `run.py` AMD ROCm / Intel XPU support and `run latex` | Completed (2026 dataset with heavy additions from Kıraç); [verification](docs/team-verification.md#legacy-cleanup-and-all-model-comparison-check-2026-11-27) |
 
 ### Kıraç: architecture design, core models, pipeline and verification
 
@@ -233,16 +270,15 @@ metadata, split assignments and experiment plans are versioned.
 - [x] Freeze and evaluate 21 checkpoints on identical test IDs; independently verify all 36,750 saved prediction records and paired intervals.
 - [x] Design the **Tomris-Hybrid** architecture (DSE, MGSM ladder, articulator-factored head, drift-calibrated blank) and its registered experimental/ablation plan.
 - [x] Audit PR #26, fix `masked_ctc` NaN gradients, enforce canonical `frozen_sha256` verification, fix ensemble `neural_per` and `lm_text` lexicon digest, and add unit & end-to-end CLI tests (`test_rescore.py`, `test_hybrid_e2e.py`).
+- [x] Write the first LaTeX article draft (`article/`) from the team's methodology and verified results.
 - [x] Implement the cross-platform one-command live evaluation CLI (`run` / `paralysis_pipeline.run`) with automatic CUDA / Apple Silicon MPS / CPU selection, release asset auto-download, per-model architectural novelty breakdown, 37-day chronological session timeline (leak-free test-only scoring), terminal + HTML/JSON reporting, and unit tests (`tests/test_run.py`).
 
-### Arda: Tomris-Hybrid implementation, training, releases, article and reporting
+### Arda: Tomris-Hybrid implementation, training and releases
 
 - [x] Implement the `tomris-hybrid-stage1` branch (`hybrid.py`, `hybrid_train.py`, `hybrid_calibrate.py`, `articulatory.py`, `augment.py`, `decode.py`, `decode_eval.py`, `lm_text.py`, `rescore.py`) following Kıraç's Tomris-Hybrid design and plan.
 - [x] Train `s1-gru-recipe-s0`, `hybrid-s0`, proxy fine-tune runs, and the final `ft-hybrid-trainval-s0` model on GPU.
 - [x] Build the leak-filtered FineWeb 3-gram LM (`lm-fineweb-3gram`) and run the single frozen test decoding for tracks A1 (**93.45% success / 6.55% system PER**) and C (83.80%).
 - [x] Publish trained checkpoints, LM, and test outputs on GitHub Releases and record the results log (`docs/tomris-hybrid-results.md`).
-- [ ] Write the article using the team's methodology and verified experiment results.
-- [x] Implement a small reporting module (`reporting.py`) that reads evaluation outputs for GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid and generates model comparison tables and charts for the article, with focused tests (implemented by Davut, #32).
 - [ ] Maintain the existing CI workflow and keep documented verification commands up to date.
 
 ### Davut: dataset, legacy cleanup and pipeline updates
@@ -275,6 +311,13 @@ Completed cleanup and update tasks (keep all 2026 models, including GRU, Tomris-
 - [x] **Pass full CI after cleanup:**
   - Ensure `uv run --frozen ruff check .`, `uv run --frozen ruff format --check .`, `uv run --frozen pytest --cov` (≥ 90% branch coverage), and `uv build --no-sources` all pass, then open a PR into `main`.
 
+Reporting and `run` follow-ups:
+
+- [x] Implement the reporting module (`reporting.py`, `report` / `reporting` CLI) that reads evaluation outputs for GRU, Tomris-Preview, Tomris-Fusion and Tomris-Hybrid and generates model comparison tables and charts for the article, with focused tests (#32); baseline per-trial predictions from `run` give separate seed-0 rows and per-day columns.
+- [x] Fetch and SHA-256-verify the baseline checkpoints in `run` (#34) and verify `run` end to end on the real 2026 archive (all models within 0–3 errors of the frozen records).
+- [x] Add AMD ROCm (#41) and Intel oneAPI / XPU (#42) device support to `run`.
+- [x] Add `run latex` to compile `article/main.tex` into `article/main.pdf` (#44).
+
 ## Reporting handoff
 
 | Reporting input | Location |
@@ -299,6 +342,9 @@ membership are frozen in each comparison ledger and release archive (`results-hy
 - Keep test data separate from training and parameter tuning.
 - Reporting uses the outputs produced by the evaluation module.
 - Submit changes through pull requests; merge manually after CI passes.
+- The article is shared work: Kıraç leads the LaTeX draft, and **editing and review are shared by
+  Kıraç, Arda and Davut**. Edit `article/main.tex` (never the generated PDF), rebuild with
+  `run latex`, and describe each change in the pull request.
 
 ## Development
 

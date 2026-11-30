@@ -221,34 +221,105 @@ def find_gpu_python(root: Path = Path(".")) -> Path | None:
     return None
 
 
+DEVICE_CHOICES = ("auto", "cuda", "rocm", "xpu", "oneapi", "mps", "cpu")
+NO_GPU_LABEL = "CPU (no CUDA, ROCm, XPU or MPS GPU available)"
+
+
 def _mps_available() -> bool:
     """Return True when Apple Silicon Metal Performance Shaders (MPS) is available."""
     mps = getattr(_torch().backends, "mps", None)
     return bool(mps is not None and mps.is_available())
 
 
+def _rocm_build() -> bool:
+    """Return True for a PyTorch build on AMD ROCm/HIP (which reuses the ``cuda`` device)."""
+    return getattr(_torch().version, "hip", None) is not None
+
+
+def _xpu_available() -> bool:
+    """Return True when an Intel oneAPI XPU is usable; False on builds without ``torch.xpu``."""
+    xpu = getattr(_torch(), "xpu", None)
+    try:
+        return bool(xpu is not None and xpu.is_available())
+    except RuntimeError, AttributeError:
+        return False
+
+
+def _xpu_label() -> str:
+    try:
+        return f"Intel oneAPI XPU ({_torch().xpu.get_device_name(0)})"
+    except RuntimeError, AttributeError:
+        return "Intel oneAPI XPU"
+
+
 def resolve_device(requested: str = "auto") -> tuple[str, str]:
-    """Resolve execution device (CUDA -> Apple Silicon MPS -> CPU)."""
-    if requested not in ("auto", "cpu", "cuda", "mps"):
-        raise ValueError("device must be auto, cpu, cuda, or mps")
+    """Resolve the PyTorch device and a display label.
+
+    ``auto`` prefers NVIDIA CUDA or AMD ROCm, then Intel oneAPI XPU, then Apple Silicon MPS,
+    then CPU. ROCm builds of PyTorch expose AMD GPUs through the ``cuda`` device, so
+    ``rocm`` returns ``cuda`` with an AMD label; ``oneapi`` is an alias for ``xpu``.
+    """
+    if requested == "oneapi":
+        requested = "xpu"
+    if requested not in DEVICE_CHOICES:
+        raise ValueError("device must be one of " + ", ".join(DEVICE_CHOICES))
     if requested == "cpu":
         return "cpu", "CPU"
     torch = _torch()
-    has_cuda = torch.cuda.is_available()
-    has_mps = _mps_available()
+    has_gpu = torch.cuda.is_available()
+    rocm = has_gpu and _rocm_build()
     if requested == "cuda":
-        if not has_cuda:
+        if rocm:
+            raise ValueError(
+                "CUDA requested but this PyTorch build drives an AMD GPU through ROCm; "
+                "use --device rocm or auto"
+            )
+        if not has_gpu:
             raise ValueError("CUDA requested but unavailable in this Python environment")
         return "cuda", f"CUDA ({torch.cuda.get_device_name(0)})"
+    if requested == "rocm":
+        if not rocm:
+            raise ValueError(
+                "AMD ROCm requested but unavailable in this Python environment "
+                "(it needs a ROCm build of PyTorch and a supported AMD GPU)"
+            )
+        return "cuda", f"AMD ROCm ({torch.cuda.get_device_name(0)})"
+    if requested == "xpu":
+        if not _xpu_available():
+            raise ValueError(
+                "Intel oneAPI XPU requested but unavailable in this Python environment "
+                "(it needs a PyTorch build with torch.xpu and a supported Intel GPU)"
+            )
+        return "xpu", _xpu_label()
     if requested == "mps":
-        if not has_mps:
+        if not _mps_available():
             raise ValueError("MPS requested but unavailable in this Python environment")
         return "mps", "Apple Silicon MPS (Metal GPU)"
-    if has_cuda:
-        return "cuda", f"CUDA ({torch.cuda.get_device_name(0)})"
-    if has_mps:
+    if has_gpu:
+        return resolve_device("rocm" if rocm else "cuda")
+    if _xpu_available():
+        return "xpu", _xpu_label()
+    if _mps_available():
         return "mps", "Apple Silicon MPS (Metal GPU)"
-    return "cpu", "CPU (CUDA/MPS not available)"
+    return "cpu", NO_GPU_LABEL
+
+
+def wants_gpu_environment(requested: str) -> bool:
+    """True when ``artifacts/.venv-gpu`` should be tried: the requested GPU is missing here.
+
+    ``auto`` only switches when this environment has no GPU backend at all; an explicit
+    ``cuda``/``rocm``/``xpu`` switches when that backend is unavailable. ``cpu`` and ``mps``
+    never switch (the GPU environment targets CUDA, ROCm and XPU builds).
+    """
+    if requested in ("cpu", "mps"):
+        return False
+    if requested == "auto":
+        return resolve_device("auto")[0] == "cpu"
+    try:
+        resolve_device(requested)
+    except ValueError:
+        return True
+    return False
 
 
 def load_decode_settings(path: Path = DEFAULT_DECODE_SETTINGS) -> dict[str, float]:
@@ -930,10 +1001,140 @@ def memory_safe_workers(requested: int, total_memory: int | None) -> int:
     return max(1, min(requested, int(fits)))
 
 
+ARTICLE_TEX = Path("article/main.tex")
+LATEX_AUX_SUFFIXES = (".aux", ".bbl", ".blg", ".log", ".out", ".fls", ".fdb_latexmk", ".toc")
+LATEX_ENGINES = ("tectonic", "latexmk", "pdflatex", "xelatex")
+LATEX_INSTALL_HINT = (
+    "No LaTeX compiler found on PATH (looked for tectonic, latexmk, pdflatex, xelatex).\n"
+    "      Install one of:\n"
+    "        tectonic   (small, self-contained: https://tectonic-typesetting.github.io, "
+    "brew/conda/cargo install tectonic)\n"
+    "        TeX Live   (Linux/Windows), MacTeX (macOS) or MiKTeX (Windows)\n"
+    "      or upload article/main.tex, references.bib and figures/ to Overleaf."
+)
+
+
+def latex_plan(stem: str, which=shutil.which) -> tuple[str, list[list[str]]] | None:
+    """Pick the first available TeX toolchain and the commands that build ``<stem>.pdf``."""
+    for name in LATEX_ENGINES:
+        engine = which(name)
+        if engine is None:
+            continue
+        if name == "tectonic":
+            return name, [[engine, "-X", "compile", f"{stem}.tex"]]
+        if name == "latexmk":
+            return name, [
+                [engine, "-pdf", "-interaction=nonstopmode", "-halt-on-error", f"{stem}.tex"]
+            ]
+        bibtex = which("bibtex")
+        if bibtex is None:
+            continue
+        tex = [engine, "-interaction=nonstopmode", "-halt-on-error", stem]
+        return f"{name} + bibtex", [tex, [bibtex, stem], tex, tex]
+    return None
+
+
+def tex_error_lines(output: str, limit: int = 15) -> list[str]:
+    """The TeX error lines (``! ...`` and the ``l.<n>`` context), else the output's tail."""
+    lines = output.splitlines()
+    picked = [
+        line
+        for i, line in enumerate(lines)
+        if line.startswith("!") or (line.startswith("l.") and i and lines[i - 1].strip())
+    ]
+    return (picked or lines)[-limit:]
+
+
+def build_latex_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="run latex",
+        description="Compile the article (article/main.tex + references.bib + figures/) to PDF. "
+        "Needs no PyTorch and no prepared data.",
+    )
+    parser.add_argument("--tex", type=Path, default=ARTICLE_TEX, help="main .tex file")
+    parser.add_argument("--out-pdf", type=Path, help="also copy the PDF to this path")
+    parser.add_argument(
+        "--regenerate-figures",
+        action="store_true",
+        help="rerun article/generate_figures.py first (needs artifacts/report/report.json)",
+    )
+    parser.add_argument(
+        "--clean", action="store_true", help="remove LaTeX auxiliary files after a build"
+    )
+    return parser
+
+
+def compile_latex(argv: Sequence[str], *, which=None, runner=None) -> int:
+    """``run latex``: build the article PDF with the first TeX toolchain found."""
+    args = build_latex_parser().parse_args(list(argv))
+    which, runner = which or shutil.which, runner or subprocess.run
+    tex = args.tex
+    directory, stem = tex.parent, tex.stem
+    missing = [p for p in (tex, directory / "references.bib") if not p.exists()]
+    if missing:
+        print(
+            f"[run latex] Missing {', '.join(map(str, missing))}. "
+            "Run this command from the repository root.",
+            file=sys.stderr,
+        )
+        return 1
+    if args.regenerate_figures:
+        script, report = directory / "generate_figures.py", Path("artifacts/report/report.json")
+        if not script.exists() or not report.exists():
+            print(
+                f"[run latex] --regenerate-figures needs {script} and {report}; "
+                "build the report first (python -m paralysis_pipeline.reporting).",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"[run latex] Regenerating figures with {script}...", flush=True)
+        if runner([sys.executable, str(script)], check=False).returncode != 0:
+            print("[run latex] Figure generation failed.", file=sys.stderr)
+            return 1
+    plan = latex_plan(stem, which)
+    if plan is None:
+        print(f"[run latex] {LATEX_INSTALL_HINT}", file=sys.stderr)
+        return 1
+    engine, commands = plan
+    print(f"[run latex] Compiling {tex} with {engine}...", flush=True)
+    started = time.monotonic()
+    for command in commands:
+        completed = runner(command, cwd=directory, capture_output=True, text=True, check=False)
+        # BibTeX exits 1 for warnings (for example an unused field); 2 and above are errors.
+        bibtex_warning = Path(command[0]).stem == "bibtex" and completed.returncode == 1
+        if completed.returncode != 0 and not bibtex_warning:
+            output = (completed.stdout or "") + (completed.stderr or "")
+            print(
+                f"[run latex] {Path(command[0]).name} failed (exit {completed.returncode}):\n"
+                + "\n".join(f"      {line}" for line in tex_error_lines(output)),
+                file=sys.stderr,
+            )
+            return 1
+    pdf = directory / f"{stem}.pdf"
+    if not pdf.exists() or pdf.stat().st_size == 0:
+        print(f"[run latex] {engine} finished but {pdf} is missing or empty.", file=sys.stderr)
+        return 1
+    if args.out_pdf:
+        args.out_pdf.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(pdf, args.out_pdf)
+    if args.clean:
+        for suffix in LATEX_AUX_SUFFIXES:
+            (directory / f"{stem}{suffix}").unlink(missing_ok=True)
+    target = args.out_pdf or pdf
+    print(
+        f"[run latex] Built {target} ({pdf.stat().st_size / 1024:.0f} KiB) with {engine} "
+        f"in {time.monotonic() - started:.1f}s",
+        flush=True,
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="run",
         description="Run trained paralysis speech decoders (no training) and report live results.",
+        epilog="`run latex` compiles article/main.tex into article/main.pdf instead "
+        "(see `run latex --help`).",
     )
     parser.add_argument(
         "--quick",
@@ -948,9 +1149,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--device",
-        choices=("auto", "cuda", "mps", "cpu"),
+        choices=DEVICE_CHOICES,
         default="auto",
-        help="Execution device for neural models: auto (CUDA/MPS/CPU), cuda, mps, or cpu.",
+        help="Execution device for neural models: auto (CUDA/ROCm -> Intel XPU -> MPS -> "
+        "CPU), cuda (NVIDIA), rocm (AMD), xpu or oneapi (Intel), mps (Apple) or cpu.",
     )
     parser.add_argument(
         "--no-lm",
@@ -997,14 +1199,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv[:1] == ["latex"]:
+        return compile_latex(raw_argv[1:])
+    if "--latex" in raw_argv:
+        return compile_latex([a for a in raw_argv if a != "--latex"])
     args = build_parser().parse_args(raw_argv)
-    torch = _torch()
-    if (
-        args.device in ("auto", "cuda")
-        and not torch.cuda.is_available()
-        and not (args.device == "auto" and _mps_available())
-        and os.environ.get("PARALYSIS_RUN_NO_REEXEC") != "1"
-    ):
+    _torch()
+    if os.environ.get("PARALYSIS_RUN_NO_REEXEC") != "1" and wants_gpu_environment(args.device):
         gpu_python = find_gpu_python()
         if gpu_python is not None:  # pragma: no cover - needs a second local interpreter
             env = os.environ.copy()
@@ -1018,7 +1219,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 check=False,
             )
             return int(completed.returncode)
-    device, device_label = resolve_device(args.device)
+    try:
+        device, device_label = resolve_device(args.device)
+    except ValueError as error:
+        print(f"[run] {error}", file=sys.stderr)
+        return 1
     if device == "mps":
         os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     per_day = args.per_day if args.per_day is not None else (5 if args.quick else None)
