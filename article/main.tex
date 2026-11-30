@@ -1,0 +1,625 @@
+\documentclass[11pt,a4paper,twoside]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage{newtxtext}
+\usepackage{newtxmath}
+\usepackage[scaled=0.90]{helvet}
+
+\usepackage[a4paper,left=28mm,right=28mm,top=27mm,bottom=27mm,headheight=15pt]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[font=small,labelfont={bf,sf},labelsep=space]{caption}
+\usepackage[round,authoryear]{natbib}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=blue!70!black,citecolor=blue!70!black,urlcolor=blue!70!black]{hyperref}
+
+% --- Springer Nature single-column journal styling ---
+\definecolor{spblue}{RGB}{0,82,155}
+\definecolor{spgray}{RGB}{90,98,106}
+\definecolor{spgreen}{RGB}{4,120,87}
+\definecolor{spamber}{RGB}{180,83,9}
+
+\setlength{\parindent}{1.5em}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{2em}
+\linespread{1.06}
+
+% Section headings in clean bold sans-serif (matching Springer svjour3)
+\titleformat{\section}
+  {\normalfont\large\sffamily\bfseries}{\thesection}{0.75em}{}
+\titleformat{\subsection}
+  {\normalfont\normalsize\sffamily\bfseries}{\thesubsection}{0.65em}{}
+\titleformat{\subsubsection}
+  {\normalfont\normalsize\sffamily\bfseries\itshape}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{3.2ex plus 1ex minus .2ex}{1.6ex plus .2ex}
+\titlespacing*{\subsection}{0pt}{2.6ex plus 0.8ex minus .2ex}{1.1ex plus .2ex}
+\titlespacing*{\subsubsection}{0pt}{2.0ex plus 0.6ex minus .2ex}{0.8ex plus .2ex}
+
+% Running headers (matching Springer Computational Economics layout)
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE]{\small\sffamily A Novel Hybrid Intracortical Speech Decoding Model}
+\fancyhead[RO]{\small\sffamily K. Polatkan}
+\fancyfoot[LE,RO]{\small\sffamily\thepage}
+\renewcommand{\headrulewidth}{0.6pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{firstpage}{
+  \fancyhf{}
+  \fancyhead[L]{\footnotesize\sffamily Neural Engineering Research $\cdot$ \href{https://github.com/Gestusition/paralysis-machine-learning-pipeline}{github.com/Gestusition/paralysis-machine-learning-pipeline}}
+  \fancyfoot[L]{\footnotesize\sffamily Extended author information available on the last page of the article}
+  \fancyfoot[R]{\footnotesize\sffamily\thepage}
+  \renewcommand{\headrulewidth}{0.8pt}
+  \renewcommand{\footrulewidth}{0.4pt}
+}
+
+% Custom Springer-like Algorithm float box
+\newcounter{algocf}
+\newenvironment{springeralgo}[1]{%
+  \refstepcounter{algocf}%
+  \par\vspace{1.2ex}\noindent
+  \begin{minipage}{\textwidth}
+  \noindent\rule{\textwidth}{0.9pt}\par\vspace{0.3ex}
+  \noindent{\normalsize\bfseries Algorithm \thealgocf\ } {\normalsize\bfseries #1}\par\vspace{-0.5ex}
+  \noindent\rule{\textwidth}{0.5pt}\par\vspace{0.6ex}
+  \small
+}{%
+  \par\vspace{0.3ex}\noindent\rule{\textwidth}{0.6pt}
+  \end{minipage}\par\vspace{1.4ex}%
+}
+
+\begin{document}
+\thispagestyle{firstpage}
+
+% --- Title & Author Block ---
+% Note: Co-authors may append their names and affiliations here during collaborative editing.
+\vspace*{0.4cm}
+{\noindent\LARGE\sffamily\bfseries A Novel Hybrid Intracortical Speech Decoding Model for Drift-Resilient Brain-Computer Interfaces\par}
+\vspace{0.55cm}
+
+{\noindent\normalsize\sffamily\bfseries
+K{\i}ra\c{c} Polatkan\textsuperscript{1}\par}
+
+\vspace{0.35cm}
+{\noindent\footnotesize\sffamily
+Completed: 26 November 2026 / Verified Frozen Test Protocol: SHA-256 \texttt{e3c5c5be\dots6b5f}\\
+Open-Source Pipeline \& Pretrained Checkpoints: \url{https://github.com/Gestusition/paralysis-machine-learning-pipeline}\\
+\copyright\ The Author 2026\par}
+
+\vspace{0.55cm}
+
+% --- Abstract ---
+\noindent{\normalsize\sffamily\bfseries Abstract}\\[0.4ex]
+\noindent
+Intracortical brain-computer interfaces (BCIs) are advancing rapidly with high-density neural recording arrays, offering transformative clinical pathways to restore communication and motor autonomy to individuals living with severe paralysis. However, the long-term reliability of intracortical decoding systems is severely constrained by chronic cross-day neural non-stationarity caused by electrode micromotion, tissue encapsulation, and neuronal turnover. The aim of this study is to introduce a strictly causal, drift-resilient hybrid decoding procedure that estimates attempted speech from intracortical microelectrode recordings across unseen future days without requiring labelled daily recalibration. For this purpose, a novel sequential hybrid architecture, termed \textbf{Tomris-Hybrid}, is proposed by coupling an unsupervised Day-State Encoder (DSE), a drift-aware cortical array router, a three-stage Memory-Gated Scale Mixture (MGSM) convolutional-recurrent ladder with intermediate Connectionist Temporal Classification (CTC) self-conditioning, an articulator-factored phoneme head, a drift-calibrated blank bias, and lexicon-constrained Kneser-Ney language model decoding. Unlike ensemble methods that average independent model outputs, our hybrid architecture feeds the inferred latent output of one stage directly into the parameter modulation and temporal routing of subsequent stages to counteract day-to-day distributional shift. Intracortical neural data from the May 2026 BrainGate T15 public release (37 chronological sessions, 8,489 trials across four 64-channel precentral gyrus arrays) and a leak-filtered 3-million-sentence FineWeb corpus were used for training and prospective validation. The proposed hybrid model was compared against unidirectional Gated Recurrent Unit (GRU) baselines (widths 96 and 112), recurrence-free multiscale causal Temporal Convolutional Networks (\textbf{Tomris-Preview}), serial convolutional-recurrent decoders (\textbf{Tomris-Fusion}), a recipe-matched deep GRU control, and few-shot per-day calibration. Experimental results verified on 1,750 held-out test trials (42,321 reference phoneme tokens) demonstrate that Tomris-Hybrid reduces test Phoneme Error Rate (PER) from 48.87\%--51.30\% in standalone baselines to \textbf{9.71\%} under pure neural greedy decoding (\textbf{90.29\%} success) and \textbf{6.55\%} (\textbf{93.45\%} test success; \textbf{10.42\%} Word Error Rate; 95\% session-bootstrap confidence interval 3.80\%--9.54\% PER) with 3-gram language modeling. Furthermore, we demonstrate from an engineering perspective how the modality-agnostic DSE and MGSM backbone generalizes beyond speech to closed-loop limb, prosthetic, and Neuralink-class motor restoration systems. Source code, pretrained releases, and one-command live verification tools are openly accessible at \url{https://github.com/Gestusition/paralysis-machine-learning-pipeline}.
+
+\vspace{0.35cm}
+\noindent{\small{\sffamily\bfseries Keywords}\ \ Brain-computer interfaces $\cdot$ Intracortical speech decoding $\cdot$ Hybrid deep learning $\cdot$ Error-based clustering $\cdot$ Cross-day neural drift $\cdot$ Connectionist temporal classification}
+
+\vspace{0.4cm}
+
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Neurological conditions such as amyotrophic lateral sclerosis (ALS), brainstem stroke, and high cervical spinal cord injury frequently sever motor output pathways while leaving cortical speech and movement intention networks intact \citep{hochberg2012reach,willett2023high,card2024accurate}. Over the last decade, intracortical brain-computer interfaces (BCIs) have emerged as one of the most promising biomedical engineering technologies for reintegrating paralyzed individuals into everyday social and physical life \citep{ajiboye2017restoration,metzger2023high,wairagkar2025instantaneous}. By recording high-temporal-resolution action potentials (threshold crossings) and local spike-band power directly from motor and premotor cortices, intracortical neuroprostheses bypass damaged corticobulbar and corticospinal tracts to decode intended speech or limb kinematics in real time. Concurrently, commercial implantable hardware initiatives, such as the thousand-channel flexible-thread architecture introduced by \citet{musk2019integrated}, have accelerated engineering interest in scalable, wireless, home-deployable neural interfaces that require minimal technician intervention.
+
+Despite landmark clinical demonstrations, translating intracortical BCIs from supervised laboratory sessions into autonomous daily-life prostheses faces a fundamental statistical obstacle: \emph{chronic cross-day neural non-stationarity} \citep{farshchian2019adversarial,degenhart2020stabilization,karpowicz2025stabilizing}. Across days and weeks, subtle brain micromotion relative to rigid or flexible microelectrodes, glial encapsulation, impedance fluctuations, and changes in single-unit isolation alter both the marginal statistics and the cross-channel covariance structure of recorded neural features. In speech neuroprosthesis trials, \citet{willett2023high} and \citet{card2024accurate} mitigated day-to-day drift by fitting dedicated day-specific input affine layers and collecting explicit recalibration blocks on new recording days. More recently, \citet{wairagkar2025instantaneous} demonstrated instantaneous voice synthesis in BrainGate participant T15, accompanied by a comprehensive May 2026 open neural archive \citep{wairagkar2026dryad} spanning 37 sessions over five months. When decoders are evaluated strictly on unseen future sessions without per-day supervised retraining, standard recurrent and convolutional models suffer catastrophic accuracy loss, typically losing 35 to 40 percentage points of phoneme accuracy and collapsing into excessive blank emissions.
+
+In the broader machine learning and neural engineering literature, neural decoding approaches can be categorized into traditional state-space methods and modern deep sequence architectures. Traditional decoders rely on linear Wiener filters, Kalman filters, or generalized linear models, which offer low latency for cursor and robotic arm control \citep{hochberg2012reach} but struggle to capture nonlinear, multiscale articulatory dynamics across large phoneme vocabularies. Deep sequence architectures, including unidirectional and bidirectional Gated Recurrent Units \citep{cho2014learning,willett2023high}, Temporal Convolutional Networks \citep{lea2017temporal}, and convolution-augmented transformers \citep{gulati2020conformer}, achieve substantially lower error rates within calibrated sessions via Connectionist Temporal Classification \citep{graves2006connectionist}. To stabilize BCIs across days, prior studies have investigated latent manifold alignment \citep{degenhart2020stabilization,karpowicz2025stabilizing} and adversarial domain adaptation \citep{farshchian2019adversarial}. However, manifold alignment methods often require iterative optimization over large batches of target-day recordings or offline recalibration passes, whereas simple per-channel $z$-score restandardization captures only first-order mean and variance shifts while leaving cross-electrode tuning rotations unresolved.
+
+Crucially, terminology in multi-stage predictive modeling often conflates \emph{ensemble learning} with \emph{hybrid algorithms}. As emphasized by \citet{akyuz2023novel} in the context of heteroscedastic regression under structural regime shifts, averaging or voting across parallel predictors constitutes an ensemble rather than a true hybrid model; a genuine hybrid algorithm sequentially chains distinct analytical paradigms so that the inferred structural output of an upstream estimator directly transforms or parameterizes downstream learners. In intracortical neural decoding, cross-day electrode drift induces a temporal analogue of heteroscedasticity and subgroup regime shift: neural firing patterns shift across recording days, causing a single static decoder to systematically under-predict phoneme activations (blank-deletion collapse) on distant sessions. Instead of averaging multiple standalone networks, we formulate intracortical decoding as a sequential hybrid pipeline in which unsupervised day-state inference, dynamic cortical array routing, memory-gated multiscale feature extraction, articulatory feature factorization, and lexical language modeling pass structured intermediate representations from stage to stage.
+
+As detailed in Section~\ref{sec:hybrid}, the primary contributions of this study are summarized as follows:
+\begin{itemize}[label=--,leftmargin=1.8em,itemsep=2pt,topsep=4pt]
+  \item Diagnoses the empirical cross-day failure mechanism on the May 2026 BrainGate T15 archive \citep{wairagkar2025instantaneous,wairagkar2026dryad}, showing that standalone GRU and causal TCN models memorize training sessions ($\approx 6.7\%$--$9.4\%$ PER) yet degrade to $47.06\%$--$51.47\%$ test PER on unseen days due to higher-order drift and blank-deletion collapse ($14.2\%$--$22.0\%$ token deletion rate).
+  \item Introduces \textbf{Tomris-Hybrid}, a strictly causal sequential hybrid architecture integrating four targeted mechanisms: (i) an amortized \textbf{Day-State Encoder (DSE)} trained with coherent synthetic day transforms to predict per-channel FiLM modulation and rank-4 per-array subspace remapping from unlabelled earlier same-day trials; (ii) a \textbf{Memory-Gated Scale Mixture (MGSM)} ladder with drift-aware array routing and intermediate CTC self-conditioning; (iii) a versioned \textbf{Articulator-Factored CTC Head} grounded in human speech sensorimotor somatotopy \citep{chartier2018encoding}; and (iv) a \textbf{Drift-Calibrated Blank} logit shift paired with a leak-filtered 3-million-sentence FineWeb 3-gram Kneser-Ney decoder \citep{penedo2024fineweb,chen1999empirical}.
+  \item Traces the complete evolutionary progression of the Tomris architecture family (\textbf{Tomris-Preview} $\rightarrow$ \textbf{Tomris-Fusion} $\rightarrow$ \textbf{Stage-1 Recipe Control} $\rightarrow$ \textbf{Tomris-Hybrid}), backed by deterministic SHA-256 verification, cross-platform live evaluation (\texttt{run.py}), and automated 10,000-resample bootstrap reporting (\texttt{reporting.py}).
+  \item Establishes an engineering generalization framework showing how the modality-agnostic DSE and MGSM backbone can be coupled with kinematic or grasp task heads to drive limb prostheses, functional electrical stimulation, and next-generation high-channel implants such as Neuralink \citep{musk2019integrated,ajiboye2017restoration}.
+\end{itemize}
+
+The remainder of the article is organized as follows. Subsections~\ref{subsec:gru_ctc}--\ref{subsec:lm_beam} review the foundational mathematical formulations integrated into our pipeline. Section~\ref{sec:hybrid} presents the evolutionary diagnosis and the complete \textbf{Tomris-Hybrid} algorithm. Section~\ref{sec:experiments} describes the May 2026 BrainGate T15 dataset, the leak-filtered FineWeb corpus, the reproducible evaluation infrastructure, and the experimental comparisons in Section~\ref{subsec:results}. Section~\ref{sec:conclusion} summarizes our conclusions, and Section~\ref{sec:discussion} discusses clinical translation to Neuralink-class devices, limb motor restoration, and methodological limitations.
+
+% -----------------------------------------------------------------------------
+\subsection{Recurrent Sequence Modeling and Connectionist Temporal Classification}
+\label{subsec:gru_ctc}
+
+Attempted speech decoding maps a multivariate intracortical time series $X = (x_1, x_2, \dots, x_T) \in \mathbb{R}^{T \times D}$, where $T$ is the number of causal temporal bins and $D = 512$ denotes neural recording channels, to a canonical phoneme sequence $Y = (y_1, \dots, y_U)$ of length $U \le T$ over an alphabet $\mathcal{V}$ of size $|\mathcal{V}| = 40$ (39 ARPAbet phonemes plus an explicit word-boundary symbol \texttt{|}). Because paralyzed participants attempting speech produce no aligned acoustic waveform, frame-level phoneme boundaries are unobserved. Connectionist Temporal Classification \citep[CTC;][]{graves2006connectionist} resolves this alignment ambiguity by augmenting the vocabulary with a blank token $\varnothing$ ($\mathcal{V}' = \mathcal{V} \cup \{\varnothing\}$, $|\mathcal{V}'| = 41$) and marginalizing over all valid frame-level alignments $\pi \in \mathcal{B}^{-1}(Y)$ that collapse to $Y$ after merging consecutive identical symbols and removing blanks:
+\begin{equation}
+  \mathcal{L}_{\text{CTC}}(Y \mid X) = -\log \sum_{\pi \in \mathcal{B}^{-1}(Y)} \prod_{t=1}^{T} p\bigl(\pi_t \mid h_t\bigr), \qquad h_t = \operatorname{GRU}(u_t, h_{t-1}),
+  \label{eq:ctc}
+\end{equation}
+where $u_t$ is the frame representation at step $t$ and $h_t$ is the causal hidden state of a unidirectional Gated Recurrent Unit \citep{cho2014learning}. Standard speech BCIs \citep{willett2023high} precede the GRU with a trainable session-specific affine transformation $u_t = W_s x_t + b_s$ indexed by recording session $s$. While effective on seen days, an unseen test day $s_{\text{new}}$ lacks trained parameters $(W_{s_{\text{new}}}, b_{s_{\text{new}}})$ and must fall back to an identity mapping, exposing the recurrent backbone to uncompensated electrode drift.
+
+% -----------------------------------------------------------------------------
+\subsection{Physical Electrode-Array Gating and Multiscale Causal Convolutions}
+\label{subsec:tcn_fusion}
+
+Intracortical speech arrays sample anatomically distinct subregions of the precentral gyrus whose signal quality and task engagement vary across trials and days \citep{card2024accurate,wairagkar2025instantaneous}. In our baseline explorations, \textbf{Tomris-Preview} partitioned the $D = 512$ channels into $G = 8$ physical array-feature groups (four 64-electrode arrays crossed with threshold crossings and spike-band power), projected each group independently, applied frame-level softmax array gates, and processed the gated sequence through a stack of exponentially dilated ($d \in \{1,2,4,8,16\}$) causal depthwise convolutions with Gated Linear Units \citep[GLU;][]{dauphin2017language,lea2017temporal}. \textbf{Tomris-Fusion} extended Tomris-Preview by appending a residual unidirectional GRU memory layer prior to the CTC projection. Controlled ablations on these two parent models (Section~\ref{subsec:results}) revealed a critical interaction: multiscale dilated convolutions degraded purely convolutional Tomris-Preview ($+1.81$ percentage points vs.\ single-scale) yet improved recurrent Tomris-Fusion ($-2.39$ percentage points when multiscale was retained), demonstrating that multiscale temporal context requires a recurrent memory state to dynamically select relevant timescales.
+
+% -----------------------------------------------------------------------------
+\subsection{Feature-Wise Modulation and Low-Rank Subspace Alignment}
+\label{subsec:film_subspace}
+
+Feature-wise Linear Modulation \citep[FiLM;][]{perez2018film} conditions intermediate neural activations via affine channel scaling and shifting parameterized by an auxiliary conditioning vector $z$. In chronic intracortical recordings, however, day-to-day drift involves not only per-electrode gain and baseline firing-rate offsets, which FiLM directly models, but also correlated cross-channel rotations within each microelectrode array caused by micromotion shifting a neuron's extracellular field between neighboring contacts \citep{degenhart2020stabilization,karpowicz2025stabilizing}. Representing an array's cross-channel drift operator through a low-rank perturbation $I + U_g(z) V_g(z)^{\top}$ conditioned on an unsupervised day-summary latent $z_d$ enables amortized higher-order subspace alignment without test-time gradient descent or labelled calibration cues.
+
+% -----------------------------------------------------------------------------
+\subsection{Prefix Beam Search and Modified Kneser-Ney Language Modeling}
+\label{subsec:lm_beam}
+
+Greedy CTC decoding selects $\hat{\pi}_t = \arg\max_{c} \log p(c \mid X)_t$ independently at each frame and cannot incorporate phonotactic or lexical constraints. Because canonical phoneme references in cue-prompted BCI benchmarks derive deterministically from dictionary pronunciations, constraining hypotheses to a pronunciation lexicon trie while scoring word sequences under an interpolated $n$-gram language model with modified Kneser-Ney smoothing \citep{chen1999empirical} provides principled error correction over noisy neural posteriors. Specifically, prefix beam search seeks a word sequence $W = (w_1, \dots, w_M)$ maximizing the combined objective:
+\begin{equation}
+  \hat{W} = \arg\max_{W} \Bigl\{ \log P_{\text{CTC}}\bigl(\mathcal{P}(W) \mid X; \beta_{\varnothing}\bigr) + \alpha_{\text{LM}} \sum_{m=1}^{M} \log P_{\text{KN}}\bigl(w_m \mid w_{m-2}, w_{m-1}\bigr) + \gamma_{\text{word}} M \Bigr\},
+  \label{eq:beam_lm}
+\end{equation}
+where $\mathcal{P}(W)$ maps words to canonical ARPAbet phonemes with word boundaries, $\beta_{\varnothing}$ penalizes blank log-probabilities, $\alpha_{\text{LM}}$ weights the 3-gram Kneser-Ney language model trained on clean external text \citep{penedo2024fineweb}, and $\gamma_{\text{word}}$ is a word-insertion bonus compensating for sequence-length shrinkage.
+
+% =============================================================================
+\section{Hybrid Algorithm: The Tomris-Hybrid Architecture}
+\label{sec:hybrid}
+
+We develop \textbf{Tomris-Hybrid}, a causal sequential hybrid architecture in which each specialized module outputs structured state or probability representations consumed by the next stage to correct cross-day neural drift, temporal scale ambiguity, and articulatory substitution errors. Rather than combining models post hoc, Tomris-Hybrid was engineered directly in response to a prospective diagnostic audit conducted exclusively on the training and validation partitions of the May 2026 T15 dataset (zero test predictions were inspected during design).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_error_evolution.pdf}
+  \caption{Diagnostic error-mode decomposition and evolutionary trajectory of the Tomris family. \textbf{(a)} Decomposition of frozen test errors (42,321 tokens) into substitutions, deletions, and insertions, illustrating severe blank-deletion collapse ($14.20\%$--$22.04\%$ of reference tokens) in standalone models and its $12\times$--$15\times$ elimination ($1.47\%$) in Tomris-Hybrid. \textbf{(b)} Evolutionary reduction in Phoneme Error Rate across validation milestones and final frozen test evaluation relative to the $\le 10\%$ PER ($\ge 90\%$ success) clinical target.}
+  \label{fig:error_evolution}
+\end{figure}
+
+Specifically, evaluating our earlier 3-seed baseline models (\path{gru112-s0-lr0.001} and \path{tomris-fusion-s0-lr0.003}) across training versus unseen validation sessions exposed four structural bottlenecks:
+\begin{enumerate}[label=\arabic*.,leftmargin=1.8em,itemsep=2pt,topsep=4pt]
+  \item \textbf{Severe cross-day generalization gap:} On training sessions, GRU-112 and Tomris-Fusion achieved $6.68\%$ and $9.41\%$ PER, proving sufficient within-day representational capacity, yet degraded to $41.30\%$ and $43.53\%$ PER on unseen validation sessions ($47.06\%$ and $50.87\%$ on held-out test sessions).
+  \item \textbf{Higher-order drift beyond mean/variance shifts:} Unsupervised per-channel restandardization on validation days (using either the first 20 trials or the entire day) reduced GRU-112 validation PER by only $0.77$--$0.84$ percentage points ($41.29\% \rightarrow 40.45\%$), proving that drift involves cross-electrode subspace changes rather than simple first-order shifts.
+  \item \textbf{Blank-deletion collapse on distant days:} As recording sessions drifted further from the last training session, token deletion rates surged from $5\%$--$6\%$ to $13\%$--$22\%$ (reaching 9,326 deleted tokens in Tomris-Fusion on test; Fig.~\ref{fig:error_evolution}a), indicating that uncertain neural features cause CTC decoders to default to emitting $\varnothing$.
+  \item \textbf{Normalization mismatch and coarse temporal binning:} Training sessions normalized with per-session statistics mismatched unseen sessions normalized with pooled statistics, while 80\,ms \texttt{int8} averaging blurred rapid consonant transitions.
+\end{enumerate}
+
+To resolve all four bottlenecks simultaneously while preserving strict frame-level causality, we further examined the trial-level residual structure of intracortical phoneme emissions following the error-based regime analysis paradigm of \citet{akyuz2023novel} and $K$-means partitioning \citep{hastie2009elements}. Specifically, let $y_i = |Y_i|/T_i$ denote the canonical target phoneme density per 80\,ms cortical frame on trial $i$, and let $\hat{y}_i = \beta_0 + \beta_1 \bar{P}_{\text{nb},i}$ denote its linear regression estimate from the trial's mean neural non-blank posterior $\bar{P}_{\text{nb},i} = \frac{1}{T_i}\sum_{t=1}^{T_i}(1 - P_t(\varnothing))$ ($R = 0.9572$, $R^2 = 0.9162$). Applying $K$-means clustering ($K = 3$, Euclidean distance) to the residual emission error vector $y_{\text{error},i} = y_i - \hat{y}_i$ reveals three heterogeneous error regimes reflecting trial-to-trial speaking-rate and neural excitability variations, illustrated by the clustered regression diagram in Fig.~\ref{fig:error_clusters}. Here, \textbf{Cluster 0} ($y_{\text{error}} < 0$, centroid $-0.0098$) comprises trials slightly over-emitted by the raw neural posterior (insertion-leaning regime), \textbf{Cluster 1} ($y_{\text{error}} \approx 0$, centroid $+0.0022$) comprises closely estimated trials where neural non-blank mass tracks canonical phoneme density, and \textbf{Cluster 2} ($y_{\text{error}} > 0$, centroid $+0.0177$) captures under-emitted, blank-dominant trials where rapid speaking cadence or electrode drift suppresses non-blank activations.
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=0.76\textwidth]{figures/fig2_error_clusters.pdf}
+  \caption{Error-based clustered intracortical trial visualization across all 1,750 held-out trials ($K = 3$ $K$-means partitioning on residual emission error $y_{\text{error},i} = y_i - \hat{y}_i$ versus target \texttt{phoneme\_density} $y_i = |Y_i|/T_i$, shown with per-cluster ordinary least-squares trend lines and shaded 95\% confidence intervals). Cluster~0 (red circles, $N=656$) captures over-emitted trials, Cluster~1 (blue crosses, $N=837$) captures closely estimated trials, and Cluster~2 (green dots, $N=257$) isolates blank-dominant under-emitted trials targeted by drift calibration and lexical decoding.}
+  \label{fig:error_clusters}
+\end{figure}
+
+These distinct residual regimes directly motivate our sequential hybrid design: Tomris-Hybrid unifies global training-only standardization with causal 20\,ms-to-80\,ms group patch embedding and four novel chained stages so that upstream day-state inference and blank calibration lift Cluster~2 out of blank collapse while downstream articulatory factorization and lexical beam decoding suppress Cluster~0 over-emissions. All stages are detailed below and presented in Algorithm~\ref{alg:hybrid} and Fig.~\ref{fig:workflow}.
+
+% -----------------------------------------------------------------------------
+\subsection{Day-State Encoder (DSE) and Coherent Synthetic Drift Reversal}
+\label{subsec:dse}
+
+All 20\,ms \texttt{float20} neural frames $x_{b,f} \in \mathbb{R}^{512}$ are first standardized using a single global mean and standard deviation fitted strictly on pooled training sessions, ensuring identical input scaling across seen and unseen days. Instead of a session lookup table, the \textbf{Day-State Encoder (DSE)} infers a latent day fingerprint $z_d \in \mathbb{R}^{64}$ strictly from unlabelled neural features of $K$ \emph{earlier} trials $\mathcal{C}_i = \{X^{(j)}\}_{j < i}$ recorded earlier on the same day (Track A1; when $K = 0$, DSE falls back to a learned prior $z_0 \in \mathbb{R}^{64}$, denoted Track A0). For each unlabelled context trial $X^{(j)} \in \mathbb{R}^{F_j \times 512}$, DSE computes a 1,088-dimensional first- and second-order summary vector:
+\begin{equation}
+  s^{(j)} = \Bigl[\, \mu^{(j)} \;\Big\|\; \log\bigl(\sigma^{(j)} + 10^{-3}\bigr) \;\Big\|\; \log\bigl(1 + \operatorname{diag}\bigl((X^{(j)} - \bar{\mu}) P P^{\top} (X^{(j)} - \bar{\mu})^{\top}\bigr)_{F_j}\bigr) \,\Bigr] \in \mathbb{R}^{1088},
+  \label{eq:trial_summary}
+\end{equation}
+where $\mu^{(j)}, \sigma^{(j)} \in \mathbb{R}^{512}$ are per-channel trial means and standard deviations, and $P \in \mathbb{R}^{512 \times 64}$ contains the top 64 principal components fitted on training data (capturing second moments $\frac{1}{F_j}\sum_{f} ((x_f^{(j)} - \bar{\mu})P)^2$). Each summary passes through a LayerNorm-GELU multilayer perceptron $e^{(j)} = \phi_{\text{MLP}}(s^{(j)}) \in \mathbb{R}^{128}$ ($1088 \rightarrow 256 \rightarrow 128$), and permutation-invariant attention pooling produces the day state:
+\begin{equation}
+  \alpha_j = \frac{\exp(w_s^{\top} e^{(j)})}{\sum_{k=1}^{K} \exp(w_s^{\top} e^{(k)})}, \qquad z_d = z_0 + W_{\text{out}} \sum_{j=1}^{K} \alpha_j e^{(j)} \in \mathbb{R}^{64}.
+  \label{eq:dse_pool}
+\end{equation}
+
+A zero-initialized hypernetwork (\texttt{DayAdapter}) maps $z_d$ into both per-channel FiLM parameters $(\gamma(z_d), \beta(z_d)) \in \mathbb{R}^{512 \times 2}$ and per-group rank-$r$ ($r = 4$) subspace remapping matrices $U_g(z_d), V_g(z_d) \in \mathbb{R}^{64 \times 4}$ for each of the $G = 8$ physical array-feature groups ($C_g = 64$ channels per group):
+\begin{equation}
+  \tilde{x}_{f} = x_f \odot \bigl(1 + 0.2\tanh(\gamma(z_d))\bigr) + \beta(z_d), \qquad
+  \hat{x}_{f,g} = \tilde{x}_{f,g} + \frac{1}{\sqrt{C_g}} U_g(z_d)\bigl(V_g(z_d)^{\top} \tilde{x}_{f,g}\bigr).
+  \label{eq:day_adapter}
+\end{equation}
+Because 25 real training sessions alone could let a hypernetwork overfit session identities, we train DSE via \emph{self-supervised coherent synthetic day transforms}: during training, a random synthetic drift operator $\mathcal{T}_d$ combining log-normal channel gain, Gaussian baseline offset, rank-4 within-group mixing, and $3\%$ dead-channel dropout is sampled and applied \emph{identically} to both the unlabelled context set $\mathcal{C}_i$ and the target trial $X^{(i)}$, alongside an in-batch InfoNCE day-consistency loss ($\tau = 0.1$, weight $0.05$) aligning $z_d$ estimates drawn from disjoint trial subsets of the same session:
+\begin{equation}
+  \mathcal{L}_{\text{day}} = -\frac{1}{B}\sum_{b=1}^{B} \log \frac{\exp\bigl(\operatorname{sim}(z_d^{(b,1)}, z_d^{(b,2)})/\tau\bigr)}{\sum_{m \neq b}\exp\bigl(\operatorname{sim}(z_d^{(b,1)}, z_d^{(m,2)})/\tau\bigr) + \exp\bigl(\operatorname{sim}(z_d^{(b,1)}, z_d^{(b,2)})/\tau\bigr)}.
+  \label{eq:infonce}
+\end{equation}
+
+% -----------------------------------------------------------------------------
+\subsection{Causal Patch Embedding, Drift-Aware Router, and MGSM Ladder}
+\label{subsec:mgsm}
+
+Following group dropout ($p = 0.1$, rescaled so at least one group always remains active), the adapted 20\,ms sequence $\hat{X} \in \mathbb{R}^{T_{20} \times 512}$ is mapped to 80\,ms resolution ($T_{80} = \lceil T_{20}/4 \rceil$) via a grouped 1D causal convolution with kernel $k_p = 14$ frames (280\,ms), stride $s_p = 4$, and $G = 8$ groups, projecting each 64-channel group to 48 dimensions ($d_{\text{model}} = 8 \times 48 = 384$) followed by LayerNorm. Unlike naive 80\,ms boxcar averaging, this learned strided embedding preserves sub-80\,ms consonantal onset structure while keeping the 80\,ms CTC sequence length tractable.
+
+To generalize Tomris-Preview's static frame gate into a drift-aware routing mechanism, a causal control GRU of width $d_c = 128$ processes $[p_t \,;\, z_d]$ to produce control state $c_t \in \mathbb{R}^{128}$, and the \textbf{Drift-Aware Cortical Array Router} computes dynamic group weights $g_t \in \mathbb{R}^{8}$:
+\begin{equation}
+  c_t = \operatorname{GRU}_{\text{ctrl}}\bigl([p_t \,;\, z_d],\, c_{t-1}\bigr), \qquad
+  g_t = 8 \cdot \operatorname{softmax}\bigl(W_r [p_t \,;\, c_t \,;\, z_d] + b_r\bigr),
+  \label{eq:router}
+\end{equation}
+scaling each 48-dimensional array-feature group $p_{t,g}^{(0)} = g_{t,g} \, p_{t,g}$ so degraded arrays are down-weighted dynamically.
+
+The routed representation then traverses $L = 3$ stages of the \textbf{Memory-Gated Scale Mixture (MGSM)} ladder. At stage $\ell \in \{1,2,3\}$, four parallel causal depthwise 1D convolutions of kernel $k_c = 5$ and dilations $\mathcal{D} = \{1, 2, 4, 8\}$ (spanning up to 33 frames $\approx 2.64\,\text{s}$ per stage) extract multi-timescale cortical features from $\operatorname{LN}(x^{(\ell-1)})_t$. Instead of fixed branch averaging or non-causal global pooling \citep{li2019selective}, the causal recurrent memory $m_t^{(\ell-1)}$ ($m_t^{(0)} = c_t$, and $m_t^{(\ell-1)} = h_t^{(\ell-1)}$ for $\ell > 1$) concatenated with $z_d$ selects frame-level scale weights $\pi_t^{(\ell)} \in \Delta^{3}$:
+\begin{align}
+  \pi_t^{(\ell)} &= \operatorname{softmax}\bigl(W_{\pi}^{(\ell)} [m_t^{(\ell-1)} \,;\, z_d] + b_{\pi}^{(\ell)}\bigr), \label{eq:mgsm_pi}\\
+  \tilde{y}_t^{(\ell)} &= \sum_{k=1}^{4} \pi_{t,k}^{(\ell)} \, \operatorname{CausalDWConv}_{d_k}\bigl(\operatorname{LN}(x^{(\ell-1)})\bigr)_t, \label{eq:mgsm_mix}\\
+  \tilde{x}_t^{(\ell)} &= x_t^{(\ell-1)} + \operatorname{Dropout}\Bigl(W_o^{(\ell)}\bigl(\tanh(v_t^{(\ell)}) \odot \sigma(q_t^{(\ell)})\bigr)\Bigr), \quad [v_t^{(\ell)} \,;\, q_t^{(\ell)}] = W_m^{(\ell)} \tilde{y}_t^{(\ell)}, \label{eq:mgsm_glu}\\
+  h_t^{(\ell)} &= \operatorname{GRU}^{(\ell)}\bigl(\tilde{x}_t^{(\ell)},\, h_{t-1}^{(\ell)}\bigr), \qquad
+  x_t^{(\ell)} = \operatorname{LN}\bigl(\tilde{x}_t^{(\ell)} + \operatorname{Dropout}(h_t^{(\ell)})\bigr). \label{eq:mgsm_gru}
+\end{align}
+After Stage $\ell = 1$, an intermediate CTC head \citep{lee2021intermediate,nozaki2021relaxing} computes $\ell_{t}^{\text{inter}} = W_{\text{inter}} \operatorname{LN}(x_t^{(1)}) \in \mathbb{R}^{41}$ and injects self-conditioning posteriors back into the trunk via $x_t^{(1)} \leftarrow x_t^{(1)} + W_{\text{sc}} \operatorname{softmax}(\ell_t^{\text{inter}})$, allowing Stages 2 and 3 to iteratively refine an explicit preliminary phoneme distribution.
+
+\begin{figure}[t!]
+  \centering
+  \resizebox{0.99\textwidth}{!}{%
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    node distance=4.5mm and 7mm,
+    box/.style={rectangle, rounded corners=2.5pt, draw=black!75, line width=0.55pt, fill=white, align=center, minimum width=64mm, minimum height=7.2mm, inner sep=3.5pt},
+    sidebox/.style={rectangle, rounded corners=2.5pt, draw=spblue!85!black, line width=0.65pt, fill=spblue!6, align=center, minimum width=43mm, minimum height=8.5mm, inner sep=3.5pt},
+    corebox/.style={rectangle, rounded corners=2.5pt, draw=spblue!85!black, line width=0.65pt, fill=spblue!9, align=center, minimum width=66mm, minimum height=8.2mm, inner sep=3.5pt},
+    headspeech/.style={rectangle, rounded corners=2.5pt, draw=spgreen!85!black, line width=0.75pt, fill=spgreen!8, align=center, minimum width=56mm, minimum height=10.5mm, inner sep=3.5pt},
+    headmotor/.style={rectangle, rounded corners=2.5pt, draw=spamber!85!black, line width=0.7pt, dashed, fill=spamber!7, align=center, minimum width=56mm, minimum height=10.5mm, inner sep=3.5pt},
+    term/.style={ellipse, draw=black!80, line width=0.6pt, fill=gray!12, align=center, minimum width=26mm, minimum height=6.5mm, inner sep=2pt},
+    arr/.style={-{Stealth[length=2.2mm,width=1.6mm]}, line width=0.6pt, draw=black!80},
+    darr/.style={-{Stealth[length=2.2mm,width=1.6mm]}, line width=0.6pt, draw=spblue!80!black, dashed}
+  ]
+    \node[term] (start) {\textbf{Start:} Intracortical Stream ($256\text{ ch} \times 2 = 512$, 20\,ms)};
+    \node[box, below=3.8mm of start] (norm) {\textbf{Global Standardizer} (train-only $\bar{\mu}, \bar{\sigma}$ applied identically to all days)};
+
+    \node[corebox, below=4.2mm of norm] (adapt) {\textbf{Hypernetwork DayAdapter} (Eq.~\ref{eq:day_adapter})\\Per-channel FiLM + per-group rank-4 subspace remapping};
+    \node[sidebox, right=7mm of adapt] (dse) {\textbf{Day-State Encoder (DSE)}\\Earlier unlabelled trials $\mathcal{C}_i$\\Mean/log-std/PCA-64 $\rightarrow z_d \in \mathbb{R}^{64}$};
+
+    \node[box, below=4.2mm of adapt] (patch) {\textbf{Causal Physical Patch Embedding}\\8 array/type groups $\times$ Conv1D ($k=14$, stride $4$) $\rightarrow 80\,\text{ms}$, $d=384$};
+    \node[corebox, below=4.2mm of patch] (router) {\textbf{Control GRU ($w=128$) \& Drift-Aware Array Router} (Eq.~\ref{eq:router})\\Dynamic group gates $g_t = 8\cdot\operatorname{softmax}(W_r[p_t; c_t; z_d])$ across v6v / M1 / 55b / d6v};
+    \node[corebox, below=4.2mm of router] (mgsm1) {\textbf{Stage 1 MGSM} (dilations $\{1,2,4,8\}$, memory scale weights $\pi_t^{(1)}$)\\$\rightarrow$ \textbf{Intermediate CTC Head \& Self-Conditioning} ($W_{\text{sc}}\operatorname{softmax}(\ell_t^{\text{inter}})$)};
+    \node[corebox, below=4.2mm of mgsm1] (mgsm23) {\textbf{Stages 2 \& 3 MGSM Ladder} (Eqs.~\ref{eq:mgsm_pi}--\ref{eq:mgsm_gru})\\Recurrent scale routing + GLU + Unidirectional GRU ($w=384$) $\rightarrow x_t^{(3)}$};
+
+    \node[headspeech, below left=6.5mm and -25mm of mgsm23] (speech) {\textbf{Validated Speech Task Head (This Study)}\\Articulator-Factored CTC ($41 \times 27$ matrix $M$ + 3 tier CTCs)\\+ Drift-Calibrated Blank ($w_{\varnothing}^{\top}z_d$) + FineWeb 3-gram LM};
+    \node[headmotor, below right=6.5mm and -25mm of mgsm23] (motor) {\textbf{Interchangeable Motor / Limb Task Head (Sec.~\ref{sec:discussion})}\\Continuous 3D velocity / joint-torque state-space head\\or discrete grasp-primitive head (prosthetics / FES / Neuralink)};
+
+    \node[term, below=5.0mm of speech] (outspeech) {\textbf{Decoded Text}\\93.45\% Test Success};
+    \node[term, below=5.0mm of motor] (outmotor) {\textbf{Closed-Loop Actuation}\\Limb / Cursor Mobility};
+
+    \draw[arr] (start) -- (norm);
+    \draw[arr] (norm) -- (adapt);
+    \draw[arr] (dse) -- node[above, font=\sffamily\tiny]{$z_d$} (adapt);
+    \draw[arr] (adapt) -- (patch);
+    \draw[arr] (patch) -- (router);
+    \draw[arr] (router) -- (mgsm1);
+    \draw[arr] (mgsm1) -- (mgsm23);
+    \draw[arr] (mgsm23.south) -- ++(0,-2.6mm) -| (speech.north);
+    \draw[darr] (mgsm23.south) -- ++(0,-2.6mm) -| (motor.north);
+    \draw[arr] (speech) -- (outspeech);
+    \draw[darr] (motor) -- (outmotor);
+
+    \draw[darr] (dse.south) |- (router.east);
+    \draw[darr] (dse.south) |- (mgsm23.east);
+  \end{tikzpicture}%
+  }
+  \caption{Workflow diagram of the proposed \textbf{Tomris-Hybrid} algorithm (Algorithm~\ref{alg:hybrid}) and its modular task-head generalization. Solid arrows trace the validated intracortical speech pipeline (5.31M parameters); dashed arrows denote conditioning paths from the Day-State Encoder ($z_d$) and the interchangeable motor/limb prosthetic task head sharing the identical drift-stabilized cortical backbone.}
+  \label{fig:workflow}
+\end{figure}
+
+% -----------------------------------------------------------------------------
+\subsection{Articulator-Factored CTC Head and Drift-Calibrated Blank}
+\label{subsec:artic_blank}
+
+Neurophysiological mapping of human ventral sensorimotor cortex demonstrates that neural populations encode coordinated articulatory kinematic primitives (lips, tongue blade, tongue dorsum, larynx, velum) rather than arbitrary phoneme IDs \citep{chartier2018encoding}. We therefore factorize the output layer through a frozen, SHA-256-versioned binary phonological matrix $M \in \{0,1\}^{41 \times 27}$ (\texttt{articulatory-v1}), spanning $A = 27$ canonical features (blank, word boundary, 8 consonant places of articulation, 6 manners, voicing, 3 vowel heights, 3 backness levels, rounding, diphthong, rhotic, and lateral) combined with a learned residual projection:
+\begin{equation}
+  a_t = W_a \operatorname{LN}(x_t^{(3)}) \in \mathbb{R}^{27}, \qquad
+  s_t^{(0)} = M a_t + W_{\text{res}} \operatorname{LN}(x_t^{(3)}) + b_{\text{res}} \in \mathbb{R}^{41}.
+  \label{eq:artic_head}
+\end{equation}
+Deterministic projections of $a_t$ simultaneously drive three auxiliary CTC heads supervising \emph{manner}, \emph{place}, and \emph{voicing} label tiers of identical sequence length $U$, regularizing fine-grained phoneme distinctions against cross-day blurring.
+
+Finally, to counteract the surge in blank deletions observed on distant sessions (Fig.~\ref{fig:error_evolution}a), the \textbf{Drift-Calibrated Blank} module shifts the blank logit ($\text{id} = \varnothing$) as a learned linear function of the inferred day state $z_d$:
+\begin{equation}
+  s_{t,c} = s_{t,c}^{(0)} + \mathbb{I}[c = \varnothing]\bigl(w_{\varnothing}^{\top} z_d + b_{\varnothing}\bigr),
+  \label{eq:blank_shift}
+\end{equation}
+trained jointly under the composite multi-task objective:
+\begin{equation}
+  \mathcal{L}_{\text{total}} = \mathcal{L}_{\text{CTC}}(s, Y) + 0.3\,\mathcal{L}_{\text{CTC}}(\ell^{\text{inter}}, Y) + 0.1 \sum_{\tau \in \{\text{manner, place, voice}\}} \mathcal{L}_{\text{CTC}}(s^{(\tau)}, Y^{(\tau)}) + 0.05\,\mathcal{L}_{\text{day}}.
+  \label{eq:total_loss}
+\end{equation}
+At inference time, causal log-posteriors $\log\operatorname{softmax}(s_t)$ pass to the prefix beam decoder (Eq.~\ref{eq:beam_lm}) over a 30,075-word CMUdict trie and leak-filtered FineWeb 3-gram language model.
+
+\begin{springeralgo}{Tomris-Hybrid Intracortical Training and Causal Decoding Algorithm\label{alg:hybrid}}
+\textbf{Input:} Chronological sessions $\mathcal{S} = \mathcal{S}_{\text{train}} \cup \mathcal{S}_{\text{val}} \cup \mathcal{S}_{\text{test}}$; 20\,ms features $X \in \mathbb{R}^{T_{20}\times 512}$; CMUdict targets $Y$; leak-filtered FineWeb corpus $\mathcal{D}_{\text{LM}}$\\
+\textbf{Output:} Causal word predictions $\hat{W}$ and phoneme sequences $\hat{Y}$; verified PER, Success ($1-\text{PER}$), WER, and 95\% bootstrap CIs
+\begin{enumerate}[label=\arabic*:,leftmargin=2.3em,itemsep=1.5pt,topsep=3pt]
+  \item Partition whole sessions chronologically into $\mathcal{S}_{\text{train}}$ (25 days), $\mathcal{S}_{\text{val}}$ (6 days), and $\mathcal{S}_{\text{test}}$ (6 days); exclude sentence overlaps.
+  \item Fit global channel standardizer $(\bar{\mu}, \bar{\sigma})$ and 64-component PCA basis $P$ strictly on $\mathcal{S}_{\text{train}}$; standardize all splits identically.
+  \item Remove all exact and normalized held-out ($\mathcal{S}_{\text{val}} \cup \mathcal{S}_{\text{test}}$) sentences from $\mathcal{D}_{\text{LM}}$; build 30,075-word CMUdict trie and 3-gram Kneser-Ney LM.
+  \item \textbf{for} each optimization step $s = 1, \dots, S_{\max}$ on recency-weighted training batches \textbf{do}
+  \item \hspace*{1.2em}Sample $K \in \{0,1,2,4,8,16,32\}$ earlier same-day context trials $\mathcal{C}_i$ (excluding target trial $i$ and all future trials).
+  \item \hspace*{1.2em}Sample coherent synthetic day drift $\mathcal{T}_d$ and apply $\mathcal{T}_d$ identically to $\mathcal{C}_i$ and target trial $X^{(i)}$, plus SpecAugment/noise.
+  \item \hspace*{1.2em}Infer day state $z_d \leftarrow \operatorname{DSE}(\mathcal{C}_i)$ (Eqs.~\ref{eq:trial_summary}--\ref{eq:dse_pool}) and adapt channels $\hat{X}^{(i)} \leftarrow \operatorname{DayAdapter}(X^{(i)}, z_d)$ (Eq.~\ref{eq:day_adapter}).
+  \item \hspace*{1.2em}Embed 20\,ms frames into 80\,ms patches ($k_p=14$, stride $4$), compute control state $c_t$, and apply drift-aware array gates $g_t$ (Eq.~\ref{eq:router}).
+  \item \hspace*{1.2em}Run Stage 1 MGSM, compute intermediate CTC logits $\ell^{\text{inter}}$, and inject self-conditioning posteriors $W_{\text{sc}}\operatorname{softmax}(\ell^{\text{inter}})$.
+  \item \hspace*{1.2em}Run Stages 2--3 MGSM (Eqs.~\ref{eq:mgsm_pi}--\ref{eq:mgsm_gru}), compute articulatory logits $M a_t + W_{\text{res}}\operatorname{LN}(x_t^{(3)})$ (Eq.~\ref{eq:artic_head}), and shift blank by $w_{\varnothing}^{\top}z_d + b_{\varnothing}$ (Eq.~\ref{eq:blank_shift}).
+  \item \hspace*{1.2em}Update AdamW parameters under $\mathcal{L}_{\text{total}}$ (Eq.~\ref{eq:total_loss}) and maintain exponential moving average ($\text{EMA} = 0.999$).
+  \item \textbf{end for}
+  \item Select learning rate, fine-tune step rule, and D2 beam parameters $(\beta_{\varnothing}, \alpha_{\text{LM}}, \gamma_{\text{word}})$ strictly on validation proxy splits; freeze plan SHA-256.
+  \item Fine-tune EMA checkpoint a fixed 10,000 steps on $\mathcal{S}_{\text{train}} \cup \mathcal{S}_{\text{val}}$ to obtain frozen model \texttt{ft-hybrid-trainval-s0}.
+  \item \textbf{for} each unseen test session $d \in \mathcal{S}_{\text{test}}$ and chronological trial $i$ \textbf{do}
+  \item \hspace*{1.2em}Update causal unlabelled buffer $\mathcal{C}_i \leftarrow \{X^{(j)}\}_{j < i}$, infer $z_d$, compute neural log-posteriors, and decode $\hat{W}^{(i)}$ via beam-32 D2 search (Eq.~\ref{eq:beam_lm}).
+  \item \textbf{end for}
+\end{enumerate}
+\end{springeralgo}
+
+% =============================================================================
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Data Sets and Reproducible Pipeline Infrastructure}
+\label{subsec:datasets}
+
+We evaluated our proposed hybrid architecture and all standalone baseline models through an end-to-end, cryptographically pinned open-source pipeline.\footnote{Complete source code, registered experiment plans, pretrained checkpoints, and verification scripts are publicly available at \url{https://github.com/Gestusition/paralysis-machine-learning-pipeline}.} Every data archive, lexical dictionary, experiment plan, and model checkpoint is verified by SHA-256 digests prior to execution, ensuring zero silent data corruption or train-test contamination.
+
+% -----------------------------------------------------------------------------
+\subsubsection{BrainGate T15 May 2026 Intracortical Neural Data}
+\label{subsubsec:t15_data}
+
+Our primary neural dataset is the complete intracortical recording archive first published on \textbf{8 May 2026} on the Dryad Digital Repository \citep[CC0 1.0 Universal, DOI: \texttt{10.5061/dryad.2280gb64f}, publisher version 441124;][]{wairagkar2026dryad}, associated with the BrainGate2 clinical trial study of instantaneous voice synthesis in participant T15 \citep{wairagkar2025instantaneous}. Participant T15 is an adult with severe dysarthria due to ALS implanted on 17 July 2023 with four 64-electrode Utah microelectrode arrays (256 total electrodes) distributed across left precentral gyrus speech and motor subregions: ventral premotor cortex (\texttt{v6v}), primary motor cortex (\texttt{M1}), area \texttt{55b}, and dorsal premotor area (\texttt{d6v}) \citep{card2024accurate,wairagkar2025instantaneous}. Importantly, our pipeline imports \emph{only} the raw released 10\,ms neural feature arrays and text prompts from \texttt{t15\_neural\_data.zip} (26,158,469,306 bytes, SHA-256 \texttt{26e40f7a\dots92dc}); none of the publisher's pretrained voice-synthesis weights, synthesized audio waveforms, or LPCNet acoustic targets are loaded at any stage.
+
+\begin{table}[t]
+  \centering
+  \caption{BrainGate T15 May 2026 (\texttt{voice2026}) dataset variables and prepared deterministic views}
+  \label{tab:dataset_vars}
+  \small
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Variable / View} & \textbf{Type / Shape} & \textbf{Description} \\
+    \midrule
+    \texttt{threshold\_crossings} & Numeric ($T_{10} \times 256$) & Causal spike-threshold crossing counts across arrays \texttt{v6v}, \texttt{M1}, \texttt{55b}, and \texttt{d6v} \\
+    \texttt{spike\_band\_power} & Numeric ($T_{10} \times 256$) & Causal extracellular spike-band power across the same four 64-channel arrays \\
+    \texttt{voice2026-float20} & \texttt{float32} ($T_{20} \times 512$) & Mean of two consecutive 10\,ms bins (20\,ms step); primary input to Tomris-Hybrid \\
+    \texttt{voice2026-float80} & \texttt{float32} ($T_{80} \times 512$) & Mean of eight consecutive 10\,ms bins (80\,ms step); full-precision coarse view \\
+    \texttt{voice2026-int8\_20} & \texttt{int8} ($T_{20} \times 512$) & Scale-10 rounded and clipped $[-128,127]$ 20\,ms view (39 values clip corpus-wide) \\
+    \texttt{voice2026-int8\_80} & \texttt{int8} ($T_{80} \times 512$) & Scale-10 rounded and clipped 80\,ms view (5 values clip); input to 2026 baselines \\
+    \texttt{session} / \texttt{post\_implant\_day} & Categorical / Integer & Recording session identifier across 37 dates (post-implant days 25 to 195) \\
+    \texttt{source\_sentence} & Text string & Prompted sentence cue presented to participant T15 (8,489 total trials) \\
+    \texttt{target\_phonemes} & Discrete sequence & Canonical CMUdict v1.1.3 ARPAbet phonemes (stress stripped) + word boundaries (41 CTC classes) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+As summarized in Table~\ref{tab:dataset_vars}, the released 10\,ms neural bins reflect the publisher's causal front-end preprocessing (log transform, causal 10-second rolling normalization, and 1.5-second causal sigmoid smoothing), ordered into eight 64-channel physical array-type blocks. Our preparation module (\texttt{voice.py}) deterministically constructs four aligned multi-resolution views (\texttt{float20}, \texttt{float80}, \texttt{int8\_20}, and \texttt{int8\_80}) and audits every single trial across all four views against the source MATLAB structures. All 8,489 trials across 37 recording sessions (spanning 11 August 2023 to 28 January 2024, post-implant days 25--195) satisfy exact CTC length feasibility at 80\,ms frame rate, so zero trials are dropped for length constraints.
+
+To mirror real-world prospective deployment without temporal leakage, sessions are partitioned strictly chronologically by whole recording day:
+\begin{itemize}[label=--,leftmargin=1.8em,itemsep=2pt,topsep=3pt]
+  \item \textbf{Training partition:} 25 earliest sessions (2023-08-11 to 2023-12-03; \textbf{5,118 trials}, 5,044 unique sentences).
+  \item \textbf{Validation partition:} 6 subsequent sessions (2023-12-08 to 2024-01-07; \textbf{1,496 trials}).
+  \item \textbf{Held-out test partition:} 6 latest sessions (2024-01-12 to 2024-01-28, post-implant days 179--195; \textbf{1,750 trials}, \textbf{42,321 reference phoneme tokens}).
+  \item \textbf{Overlap exclusions:} \textbf{125 trials} removed to guarantee zero sentence or canonical pronunciation overlap between training, validation, and test splits.
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+\subsubsection{CMUdict Targets, Leak-Filtered FineWeb Corpus, and Verification Suite}
+\label{subsubsec:fineweb_infra}
+
+Reference phoneme sequences are canonical pronunciations derived from prompted text cues via CMUdict v1.1.3 (first pronunciation, vowel stress markers removed, explicit word-boundary tokens inserted), accompanied by four documented source-typo aliases (\texttt{aking}$\rightarrow$\texttt{making} in a single training trial, \texttt{diesn't}$\rightarrow$\texttt{doesn't}, \texttt{excercise}$\rightarrow$\texttt{exercise}, \texttt{fransisco}$\rightarrow$\texttt{francisco}) and two explicit out-of-dictionary pronunciations (\texttt{pike's}, \texttt{tollway}) pinned in \texttt{source.json}.
+
+During validation decoding of \texttt{hybrid-s0}, an internal 3-gram language model trained solely on the 5,118 training sentences left 109 validation word types out-of-vocabulary and plateaued at $15.21\%$ validation PER. To overcome lexical sparsity without introducing held-out data leakage, our \texttt{lm\_text} pipeline streamed Hugging Face's \textbf{FineWeb} \texttt{sample-10BT} corpus \citep[ODC-By 1.0;][]{penedo2024fineweb}, retaining 3,000,000 short, digit-free, fully CMUdict-pronounceable English sentences across 191,538 web documents combined with the 5,118 training cues. Crucially, because conversational BCI prompts draw from Switchboard-style everyday English that can appear verbatim on the public web, a mandatory exact and normalized leakage filter scanned all candidates against all 3,187 validation and test sentences and \textbf{purged 308 matching web sentences} prior to vocabulary construction (pinned digest \texttt{27114f45\dots ca8c}). Capping the lexicon at the top 30,000 words unioned with all training words yielded a frozen \textbf{30,075-word lexicon} and a modified Kneser-Ney 3-gram model (\texttt{lm-fineweb-3gram}) comprising 30,077 unigrams, 1,594,386 bigrams, and 3,228,618 pruned trigrams.
+
+\begin{table}[t]
+  \centering
+  \caption{Evaluation tracks, decoding layers, and hyperparameter tuning intervals}
+  \label{tab:hyperparams}
+  \small
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Component / Track} & \textbf{Setting / Grid} & \textbf{Specification and Validation Selection Rule} \\
+    \midrule
+    Baseline learning rate & $\{10^{-3},\, 3\times 10^{-3}\}$ & Selected per seed ($s \in \{0,1,2\}$) on validation PER; AdamW, batch 16, max 40 epochs \\
+    Hybrid base training & $\text{lr} = 10^{-3}$, 50,000 steps & AdamW ($\text{wd}=0.05$), batch 32, 1,000-step warmup + cosine decay, $\text{EMA}=0.999$ \\
+    Recency day sampling & $50\%$ uniform + $50\%$ exp. & Exponential weight $w_d \propto \exp((t_d - t_{\max})/60)$ favoring days closer to deployment \\
+    Synthetic day drift $\mathcal{T}_d$ & Gain $\sigma=0.2$, offset $\sigma=0.3$ & Log-normal gain, Gaussian offset, rank-4 group mix ($\epsilon=0.1$), $3\%$ dead channels \\
+    Train+val fine-tune $\text{lr}$ & $\{10^{-4},\, 3\times 10^{-4}\}$ & Tuned on proxy split (train + 4 val days $\rightarrow$ last 2 val days); $3\times 10^{-4}$ selected (10k steps) \\
+    Decoder D0 / D1 & Greedy / Beam 32 & D0: $\arg\max$ framewise neural CTC; D1: prefix beam search + blank penalty $\beta_{\varnothing}$ \\
+    Decoder D2 (System) & Beam 32 + Trie + 3-gram & Blank penalty $\beta_{\varnothing} \in [0.5, 3.0]$, LM weight $\alpha_{\text{LM}} \in [1.5, 4.0]$, word bonus $\gamma_{\text{word}} \in [1.0, 6.0]$ \\
+    Track A1 (Main) & Unlabelled causal context & Uses feature summaries of earlier same-day trials $\{X^{(j)}\}_{j<i}$ only (zero test labels) \\
+    Track C (Few-shot) & First 50 labelled trials/day & Updates \texttt{hybrid-s0} day path + head for 200 steps ($\text{lr}=3\times 10^{-4}$); scores remaining 1,450 trials \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+To guarantee full auditability, two dedicated command-line modules govern evaluation and article reporting:
+\begin{enumerate}[label=\arabic*.,leftmargin=1.8em,itemsep=2pt,topsep=3pt]
+  \item \textbf{Live Multi-Accelerator Runner (\texttt{run} / \texttt{run.py}):} Executes trained checkpoints directly on the 1,750-trial test split without retraining, automatically detecting hardware accelerators (NVIDIA CUDA, Apple Silicon Metal MPS, and extensible device routing for AMD ROCm and Intel oneAPI XPU, with CPU fallback), verifying release SHA-256 digests, and exporting per-trial predictions, live latency telemetry, and decoded transcripts (\texttt{summary.json}).
+  \item \textbf{Integrity-Checked Reporting Suite (\texttt{report} / \path{reporting.py}):} Consumes frozen per-trial outputs (\path{decoded.jsonl}, \path{predictions.jsonl}) and the 31-run baseline audit ledger (\path{voice-2026-audit.json}), refusing to emit any table unless every model covers the exact 1,750 frozen test IDs (SHA-256 \texttt{05c20ad6\dots dc56}), joins \path{trials.csv}, and matches released metrics to within $10^{-9}$, before computing 10,000-resample percentile bootstrap 95\% confidence intervals at both session (6 days) and trial (1,750 trials) granularity.
+\end{enumerate}
+
+% -----------------------------------------------------------------------------
+\subsection{Results}
+\label{subsec:results}
+
+All hyperparameters, architectural gates, and fine-tuning rules (Table~\ref{tab:hyperparams}) were selected strictly on validation splits prior to freezing the experiment plan (\texttt{frozen\_sha256 e3c5c5be\dots 6b5f}). The 1,750-trial test split was decoded exactly once for the final Tomris-Hybrid protocol.
+
+Before examining the frozen test benchmark, tracing the validation milestones clarifies how each design layer contributed to overcoming cross-day drift (Fig.~\ref{fig:error_evolution}b). On the 1,496-trial validation split, our initial stride-1 \texttt{int8\_80} baselines plateaued at $46.70\%$ PER for \textbf{Tomris-Preview}, $43.53\%$ for \textbf{Tomris-Fusion}, and $41.30\%$ for \textbf{GRU-112} (seed 0). Introducing the Hybrid training recipe alone in \textbf{Stage 1} (\texttt{s1-gru-recipe-s0}: 4-layer width-416 GRU, 4.59M parameters, global standardization, \texttt{float20} causal patch embedding, synthetic day transforms, recency sampling, and EMA, without DSE, MGSM, articulatory head, or blank calibration) nearly halved validation greedy PER from $41.30\%$ to \textbf{21.32\%}, passing Gate 1 ($\le 33\%$). Adding the full \textbf{Tomris-Hybrid} architecture on the identical training split (\texttt{hybrid-s0}, 5,314,883 parameters) further reduced validation Track A1 greedy PER by $2.87$ percentage points to \textbf{18.45\%} (6,006 substitutions, 1,297 deletions, 781 insertions across 43,813 validation tokens, reducing deletions to just $16\%$ of total errors). Applying D2 decoding with the training-sentence LM lowered validation PER to \textbf{15.21\%} ($24.83\%$ WER), and substituting the leak-filtered \textbf{FineWeb 3-gram LM} lowered it further to \textbf{14.42\%} ($23.21\%$ WER). Finally, proxy temporal validation showed that fine-tuning \texttt{hybrid-s0} for 10,000 steps at $\text{lr}=3\times 10^{-4}$ on temporally adjacent sessions slashed greedy PER on the final two validation days (519 trials) from $22.12\%$ to \textbf{9.46\%} and FineWeb D2 system PER from $17.86\%$ to \textbf{5.34\%}, motivating the pre-registered fixed 10,000-step \texttt{train+val} fine-tune (\texttt{ft-hybrid-trainval-s0}, $\beta_{\varnothing}=1.0$, $\alpha_{\text{LM}}=1.5$, $\gamma_{\text{word}}=1.0$).
+
+\begin{table}[t!]
+  \centering
+  \caption{The proposed \textbf{Tomris-Hybrid} algorithm versus standalone baseline techniques on the frozen May 2026 BrainGate T15 test dataset (1,750 trials, 42,321 tokens; verified via \texttt{reporting.py})}
+  \label{tab:main_results}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{@{}llrrrrrrr@{}}
+    \toprule
+    \textbf{Model} & \textbf{Protocol / Decoder} & \textbf{PER (\%)} & \textbf{Success (\%)} & \textbf{WER (\%)} & \textbf{95\% CI (Days)} & \textbf{95\% CI (Trials)} & \textbf{SD} & \textbf{Params} \\
+    \midrule
+    \textbf{Tomris-Hybrid (A1, D2)} & 1 seed, train+val, FineWeb 3-gram & \textbf{6.55} & \textbf{93.45} & \textbf{10.42} & \textbf{3.80--9.54} & \textbf{6.07--7.04} & -- & 5,314,883 \\
+    \textbf{Tomris-Hybrid (A1, D0)} & 1 seed, train+val, greedy CTC & \textbf{9.71} & \textbf{90.29} & -- & 6.77--12.93 & 9.23--10.19 & -- & 5,314,883 \\
+    Tomris-Hybrid (A1, D1) & 1 seed, train+val, prefix beam 32 & 9.80 & 90.20 & -- & -- & -- & -- & 5,314,883 \\
+    \midrule
+    GRU (width 96) & 3-seed mean, train-only, greedy & 48.87 & 51.13 & -- & -- & -- & 0.40 & 191,785 \\
+    GRU (width 112) & 3-seed mean, train-only, greedy & 49.65 & 50.35 & -- & -- & -- & 2.26 & 240,809 \\
+    Tomris-Fusion & 3-seed mean, train-only, greedy & 50.82 & 49.18 & -- & -- & -- & 0.32 & 237,201 \\
+    Tomris-Preview & 3-seed mean, train-only, greedy & 51.30 & 48.70 & -- & -- & -- & 0.43 & 181,329 \\
+    \midrule
+    GRU (width 112, seed 0) & 1 seed (s0), train-only, greedy & 47.06 & 52.94 & -- & 42.03--51.84 & 46.40--47.71 & -- & 240,809 \\
+    GRU (width 96, seed 0) & 1 seed (s0), train-only, greedy & 48.65 & 51.35 & -- & 43.80--52.75 & 48.00--49.28 & -- & 191,785 \\
+    Tomris-Fusion (seed 0) & 1 seed (s0), train-only, greedy & 50.87 & 49.13 & -- & 43.51--57.87 & 50.14--51.60 & -- & 237,201 \\
+    Tomris-Preview (seed 0) & 1 seed (s0), train-only, greedy & 51.47 & 48.53 & -- & 46.07--56.52 & 50.83--52.12 & -- & 181,329 \\
+    \midrule
+    Tomris-Hybrid (Track C, D2)$^*$ & 50 labelled trials/day from \texttt{hybrid-s0} & 16.20 & 83.80 & 24.36 & 10.65--22.68 & 15.35--17.04 & -- & 5,314,883 \\
+    Tomris-Hybrid (Track C, D0)$^*$ & 50 labelled trials/day, greedy CTC & 20.24 & 79.76 & -- & -- & -- & -- & 5,314,883 \\
+    \bottomrule
+  \end{tabular}%
+  }\\[0.5ex]
+  {\scriptsize\raggedright $^*$Track C uses the first 50 trials per test day of train-only \texttt{hybrid-s0} for calibration and evaluates on the remaining 1,450 test trials (34,694 tokens).\par}
+\end{table}
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=0.96\textwidth]{figures/fig3_per_by_model.pdf}
+  \caption{Overall phoneme error rate (PER) and test success ($1-\text{PER}$) across standalone baselines and \textbf{Tomris-Hybrid} decoding tracks on the frozen May 2026 T15 test split, generated from \texttt{reporting.py} outputs. The dashed vertical line marks the pre-registered $\le 10\%$ PER ($\ge 90\%$ success) benchmark.}
+  \label{fig:per_by_model}
+\end{figure}
+
+Table~\ref{tab:main_results} and Fig.~\ref{fig:per_by_model} present the frozen test benchmark across all evaluated models. Even \emph{without} any lexicon or language model, \textbf{Tomris-Hybrid (Track A1, D0 greedy)} achieves \textbf{9.71\% neural PER (90.29\% test success; 4,108 edit errors across 42,321 tokens)}, surpassing the best 3-seed baseline (\textbf{GRU width 96}, $48.87\%$ PER / $51.13\%$ success) by \textbf{39.16 percentage points}. Inspecting the exact edit-operation counts confirms our architectural hypothesis: whereas standalone seed-0 baselines suffered 7,929 (\textbf{Tomris-Preview}), 9,326 (\textbf{Tomris-Fusion}), 7,382 (\textbf{GRU-96}), and 6,009 (\textbf{GRU-112}) token deletions on the test split, \textbf{Tomris-Hybrid D0} incurred only \textbf{622 deletions} ($1.47\%$ of reference tokens), alongside 3,023 substitutions and 463 insertions (Fig.~\ref{fig:error_evolution}a). Integrating prefix beam search over the 30,075-word CMUdict trie and leak-filtered FineWeb 3-gram LM (\textbf{Track A1, D2}) further reduces system PER by $3.16$ percentage points to \textbf{6.55\%}, reaching \textbf{93.45\% test success} and a \textbf{10.42\% Word Error Rate (WER)}. Under 10,000-resample percentile bootstrap over whole test sessions (the conservative cluster unit preserving within-day trial correlation), the 95\% confidence interval is \textbf{3.80\%--9.54\% PER} (\textbf{90.46\%--96.20\% success}), remaining entirely below the pre-registered $10\%$ PER threshold. Stratifying performance across the three $K$-means residual emission clusters shown in Fig.~\ref{fig:error_clusters} confirms uniform hybrid gains across all three regimes: in \textbf{Cluster 0} ($N=656$ trials, 15,694 tokens), PER drops from $47.35\%$ (Tomris-Fusion) and $43.18\%$ (GRU-112) to $7.23\%$ (Hybrid D0) and \textbf{4.46\%} (Hybrid D2, $95.54\%$ success); in \textbf{Cluster 1} ($N=837$ trials, 20,571 tokens), PER drops from $50.21\%$ and $46.81\%$ to $8.79\%$ (D0) and \textbf{5.42\%} (D2, $94.58\%$ success); and even in the most challenging blank-dominant \textbf{Cluster 2} ($N=257$ trials, 6,056 tokens), where standalone models collapse to $62.22\%$ and $57.93\%$ PER, Tomris-Hybrid reduces error by over $42$ percentage points to $19.22\%$ (D0) and \textbf{15.80\%} (D2, $84.20\%$ success).
+
+\begin{table}[t!]
+  \centering
+  \caption{Chronological per-session Phoneme Error Rate (\%) across the six unseen future test days (post-implant days 179--195; verified via \texttt{reporting.py} and \texttt{run.py})}
+  \label{tab:per_day}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{@{}lrrrrrrrr@{}}
+    \toprule
+    \textbf{Test Date} & \textbf{Implant Day} & \textbf{Trials} & \textbf{Hybrid (A1, D2)} & \textbf{Hybrid (A1, D0)} & \textbf{Hybrid (C, D2)}$^*$ & \textbf{GRU-96 (s0)} & \textbf{GRU-112 (s0)} & \textbf{Fusion (s0)} \\
+    \midrule
+    2024-01-12 & 179 & 295 & \textbf{1.90} & 4.61 & 6.64 & 39.45 & 37.89 & 37.02 \\
+    2024-01-14 & 181 & 202 & \textbf{4.30} & 6.88 & 13.34 & 44.05 & 41.60 & 44.60 \\
+    2024-01-19 & 186 & 288 & \textbf{5.13} & 8.52 & 12.43 & 49.81 & 48.07 & 49.51 \\
+    2024-01-21 & 188 & 310 & \textbf{9.24} & 12.85 & 20.47 & 52.46 & 50.74 & 54.23 \\
+    2024-01-26 & 193 & 353 & \textbf{12.38} & 15.46 & 29.32 & 54.96 & 55.75 & 63.42 \\
+    2024-01-28 & 195 & 302 & \textbf{6.78} & 10.30 & 15.96 & 52.05 & 48.86 & 58.60 \\
+    \midrule
+    \textbf{Corpus Total} & \textbf{179--195} & \textbf{1,750} & \textbf{6.55} & \textbf{9.71} & \textbf{16.20}$^*$ & \textbf{48.65} & \textbf{47.06} & \textbf{50.87} \\
+    \bottomrule
+  \end{tabular}%
+  }\\[0.5ex]
+  {\scriptsize\raggedright Note: Tomris-Preview (seed 0) achieved 41.05\%, 46.34\%, 51.71\%, 54.77\%, 60.14\%, and 56.08\% across days 179--195 (corpus 51.47\%). $^*$1,450 trials.\par}
+\end{table}
+
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig4_per_by_day.pdf}
+  \caption{Chronological per-session Phoneme Error Rate trajectories across the six held-out future recording days (post-implant days 179--195, 2024-01-12 through 2024-01-28). Standalone baselines degrade past 55\%--63\% PER as drift accumulates, whereas \textbf{Tomris-Hybrid (Track A1, D2)} maintains 1.90\%--12.38\% PER without any test-day labels.}
+  \label{fig:per_by_day}
+\end{figure}
+
+Table~\ref{tab:per_day} and Fig.~\ref{fig:per_by_day} examine cross-day drift across the six chronological test days. Five days after the final \texttt{train+val} session (2024-01-12, post-implant day 179, 295 trials), \textbf{Tomris-Hybrid (A1, D2)} achieves an exceptional \textbf{1.90\% system PER (98.10\% success; 4.61\% greedy neural PER)}. Over the ensuing two weeks, error rises gradually with temporal distance to a peak of $12.38\%$ on day 193 before recovering to $6.78\%$ on day 195 ($93.22\%$ success). By contrast, standalone models trained without recent days or amortized drift adaptation start near $37\%$--$41\%$ PER on day 179 and deteriorate above $55\%$--$63\%$ by day 193. Notably, \textbf{Track C} ($16.20\%$ PER, $83.80\%$ success on 1,450 trials), which calibrates the older \texttt{hybrid-s0} checkpoint (last trained on 2023-12-03, six to eight weeks prior to test) using 50 labelled trials per test day, substantially outperforms all standalone baselines yet remains inferior on every single session to \textbf{Track A1} initialized from recent sessions ($6.55\%$ PER), demonstrating that incorporating temporally proximate sessions alongside causal unlabelled DSE adaptation is far more effective than short supervised recalibration on stale weights.
+
+\begin{table}[t!]
+  \centering
+  \caption{Summary of controlled baseline ablations, input compaction experiments, and live qualitative decoded sentences from \texttt{run.py} on unseen test sessions}
+  \label{tab:ablations_samples}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}llrrX@{}}
+    \toprule
+    \multicolumn{5}{@{}l}{\textbf{Part A: Matched Component Ablations \& Input Compaction (42,321 test tokens)}} \\
+    \midrule
+    \textbf{Experiment Group} & \textbf{Configuration} & \textbf{Test PER (\%)} & \textbf{$\Delta$ PER (pp)} & \textbf{Paired Session 95\% CI / Finding} \\
+    \midrule
+    Fusion controls (lr $10^{-3}$) & \texttt{tomris-fusion} full & 49.67 & -- & Matched seed-0 reference (237,201 params) \\
+    Array gating ablation & \texttt{fusion-no-gates} & 51.63 & $+1.97$ & $[+1.02, +2.92]$; removing 8-group gates hurts \\
+    Multiscale TCN ablation & \texttt{fusion-single-scale} & 52.06 & $+2.39$ & $[+2.04, +2.75]$; multiscale helps with GRU memory \\
+    GRU memory ablation & \texttt{tomris-preview} (no GRU) & 52.51 & $+2.84$ & $[+2.03, +3.58]$; recurrence essential (confounded w/ size) \\
+    Preview controls (lr $10^{-3}$) & \texttt{tomris-no-gates} & 53.98 & $+1.47$ & $[+0.34, +2.46]$ vs.\ Preview full ($52.51\%$) \\
+    Preview scale interaction & \texttt{tomris-single-scale} & 50.69 & $-1.81$ & $[-2.51, -1.17]$; multiscale hurts \emph{without} memory \\
+    Input compaction (GRU-96) & \texttt{float20} $\rightarrow$ \texttt{int8\_20} & 59.17 & $+1.74$ & $[+0.25, +2.95]$ vs.\ stride-1 \texttt{float20} ($57.43\%$) \\
+    Temporal stride (GRU-96) & \texttt{int8\_20} $\rightarrow$ \texttt{int8\_80} & 50.51 & $-8.66$ & $[-10.26, -7.37]$; $4\times$ shorter sequence aids CTC \\
+    \midrule
+    \multicolumn{5}{@{}l}{\textbf{Part B: Live Evaluation Samples Across All Six Test Sessions (\texttt{artifacts/run-report/summary.json})}} \\
+    \midrule
+    \textbf{Trial ID} & \textbf{Test Date} & \textbf{GRU-112 PER} & \textbf{Hybrid PER} & \textbf{Reference \& Decoded Transcript (Exact Match)} \\
+    \midrule
+    \texttt{t15.2024.01.12\_b00\_t000} & 2024-01-12 & 55.26\% & \textbf{0.00\%} & \emph{``my friend is supposed to pick me up tonight''} \\
+    \texttt{t15.2024.01.14\_b00\_t000} & 2024-01-14 & 42.42\% & \textbf{0.00\%} & \emph{``any amount of work will not be enough''} \\
+    \texttt{t15.2024.01.19\_b00\_t000} & 2024-01-19 & 35.29\% & \textbf{0.00\%} & \emph{``the system is down''} \\
+    \texttt{t15.2024.01.21\_b00\_t000} & 2024-01-21 & 69.57\% & \textbf{0.00\%} & \emph{``i expected better service''} \\
+    \texttt{t15.2024.01.26\_b00\_t011} & 2024-01-26 & 33.33\% & \textbf{0.00\%} & \emph{``tell my family i do not feel thirsty''} \\
+    \texttt{t15.2024.01.28\_b00\_t000} & 2024-01-28 & 46.67\% & \textbf{0.00\%} & \emph{``i hope it is you''} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Table~\ref{tab:ablations_samples} consolidates the matched baseline component controls that directly informed Tomris-Hybrid's architecture (Part A) alongside representative live-decoded test sentences produced by \texttt{run.py} on an NVIDIA GeForce RTX 4060 Laptop GPU (Part B). In live hardware execution (\texttt{summary.json}), evaluating all 1,750 held-out test trials required just \textbf{34.59 seconds} on CUDA for the 5.31M-parameter Tomris-Hybrid neural forward pass ($\approx \mathbf{19.8\,\text{ms}}$ per multi-second trial, well over $100\times$ faster than real time) and \textbf{35.73 seconds} on CPU for parallelized beam-32 FineWeb 3-gram decoding ($\approx \mathbf{20.4\,\text{ms}}$ per trial), confirming that the entire sequential hybrid stack easily satisfies real-time causal streaming budgets on consumer hardware.
+
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+Restoring rapid, reliable communication to people with paralysis requires intracortical decoders that remain accurate across weeks of chronic neural recording drift without burdening patients with daily supervised recalibration. In this study, we introduced \textbf{Tomris-Hybrid}, a strictly causal sequential hybrid learning algorithm verified on the May 2026 BrainGate T15 intracortical neural release \citep{wairagkar2025instantaneous,wairagkar2026dryad}. Rather than averaging standalone predictors, Tomris-Hybrid models cross-day non-stationarity implicitly by chaining four complementary stages: (1) an unsupervised Day-State Encoder that summarizes first- and second-order statistics of earlier unlabelled trials on the same day to drive per-channel FiLM modulation and rank-4 per-array subspace remapping; (2) a drift-aware array router and three-stage Memory-Gated Scale Mixture ladder refined via intermediate CTC self-conditioning; (3) a fixed $41 \times 27$ articulator-factored CTC projection with manner, place, and voicing auxiliary tiers; and (4) a day-state-calibrated blank logit shift coupled with prefix beam search over a 30,075-word CMUdict lexicon and a leak-filtered 3-million-sentence FineWeb 3-gram language model.
+
+Across 1,750 unseen chronological test trials (42,321 reference phoneme tokens), Tomris-Hybrid lowered Phoneme Error Rate from $48.87\%$--$51.30\%$ in three-seed GRU, Tomris-Preview, and Tomris-Fusion baselines to \textbf{9.71\%} under pure neural greedy decoding (\textbf{90.29\%} success, eliminating cross-day blank-deletion collapse by $12\times$--$15\times$) and to \textbf{6.55\% PER} (\textbf{93.45\% test success}, \textbf{10.42\% WER}) with FineWeb 3-gram decoding. Every checkpoint, split table, leak-filtered text digest, and 10,000-resample bootstrap confidence interval is reproducibly audited through open-source CLI tooling (\texttt{run.py} and \texttt{reporting.py}).
+
+% =============================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Reintegrating People with Paralysis and Compatibility with Neuralink-Class Implants}
+\label{subsec:neuralink}
+
+From a clinical and human-centered standpoint, crossing the $90\%$ phoneme accuracy threshold ($93.45\%$ test success; $10.42\%$ WER, reaching $98.10\%$ success on proximate test days) without requiring any target-day labels marks an important step toward practical, home-ready assistive neurotechnology. For individuals locked in by advanced ALS or brainstem stroke, losing speech severs social agency, medical self-advocacy, and employment. Supervised daily recalibration routines demand caregiver setup and fatiguing repetition of known cue blocks before free communication can even begin. Because Track A1 updates its day-state representation $z_d$ passively from unlabelled neural activity accrued during ordinary use, the hybrid system dynamically self-corrects as additional trials enter the online buffer, closely paralleling dynamic online updating systems \citep{akyuz2023novel}.
+
+Scientific precision requires emphasizing that the empirical recordings analyzed here originate from four percutaneous BrainGate Utah microelectrode arrays \citep{wairagkar2025instantaneous,wairagkar2026dryad} and \emph{not} from a commercial Neuralink device. Nevertheless, our architectural design carries direct engineering relevance for wireless, high-channel-count clinical implants such as the \textbf{Neuralink N1} system \citep[1,024+ electrodes distributed across 64 flexible polymer threads;][]{musk2019integrated} and related next-generation intracortical arrays. High-density flexible threads sample the exact same biophysical signals modeled in our input tensor: extracellular spike-band power and threshold crossings grouped by cortical insertion zone. As channel counts scale from 256 to 1,024 or 4,096 across wireless implants, full-rank $D \times D$ day-alignment matrices become statistically ill-conditioned ($O(D^2)$ parameters) and computationally prohibitive on low-power implant processors, whereas thread micromotion and vascular pulsatility continue to induce localized within-thread drift. Tomris-Hybrid's grouped physical patch embedding, drift-aware group router, and rank-$r$ ($r=4$) per-group \texttt{DayAdapter} scale linearly in the number of anatomical thread groups $O(G C_g r)$ while running in $<20\,\text{ms}$ per utterance on consumer GPUs and supporting multi-vendor inference across NVIDIA CUDA, Apple Silicon MPS, AMD ROCm, and Intel oneAPI XPU environments.
+
+% -----------------------------------------------------------------------------
+\subsection{Engineering Generalization Beyond Speech: Limb and Prosthetic Motor Control}
+\label{subsec:limb_motor}
+
+A central engineering insight of Tomris-Hybrid is that its upstream stages are \emph{modality-agnostic}: nothing in the Global Standardizer, Day-State Encoder, \texttt{DayAdapter}, causal patch embedder, Drift-Aware Array Router, or three-stage MGSM ladder is restricted to vocal-tract acoustics. Notably, one quarter of the input channels in our experiments already originate directly from primary motor cortex (\texttt{M1}) alongside premotor areas (\texttt{v6v}, \texttt{55b}, \texttt{d6v}). In motor neuroscience, multi-electrode recordings from hand-knob and arm regions of \texttt{M1} and dorsal premotor cortex exhibit the exact same dual engineering challenges as attempted speech: (i) chronic cross-day subspace drift that destabilizes fixed kinematic decoders \citep{farshchian2019adversarial,degenhart2020stabilization,karpowicz2025stabilizing}, and (ii) multiscale causal dynamics spanning fast $20$--$80\,\text{ms}$ ballistic muscle-onset transients and $0.5$--$2.5\,\text{s}$ reach-and-grasp trajectories.
+
+As depicted by the dashed branch in Fig.~\ref{fig:workflow}, repurposing Tomris-Hybrid from speech restoration to \textbf{upper- or lower-limb motor restoration} in Neuralink-assisted closed-loop systems requires swapping only the downstream task head while retaining the entire drift-stabilized cortical backbone ($x_t^{(3)} \in \mathbb{R}^{384}$):
+\begin{enumerate}[label=\arabic*.,leftmargin=1.8em,itemsep=2pt,topsep=3pt]
+  \item \textbf{Robotic Arm, Exoskeleton, and 3D Cursor Control:} Replacing the Articulator-Factored CTC Head with a causal linear or MLP state-space regression head $\hat{v}_t = W_{\text{kin}} \operatorname{LN}(x_t^{(3)}) + b_{\text{kin}} \in \mathbb{R}^{K}$ trained under smooth $L_1$ / Kalman-innovations loss enables continuous prediction of 3D end-effector velocity, wrist orientation, and multi-finger joint torques \citep{hochberg2012reach}. Here, MGSM's memory-gated dilations $\{1,2,4,8\}$ naturally arbitrate between fine corrective micro-movements ($d=1$) and sustained transport phases ($d=8$).
+  \item \textbf{Reanimating Paralyzed Native Limbs via Functional Electrical Stimulation (FES):} Following the clinical paradigm of \citet{ajiboye2017restoration}, in which intracortical \texttt{M1} signals drive implanted muscle stimulators to restore volitional reaching and grasping in tetraplegia, our articulatory Synergy Matrix $M \in \{0,1\}^{41 \times 27}$ maps directly onto a \emph{musculoskeletal synergy matrix} $M_{\text{EMG}} \in \mathbb{R}^{N_{\text{muscles}} \times S}$ factoring low-dimensional cortical motor primitives (flexion, extension, pronation, pinch, power grasp) into coordinated multi-muscle FES pulse-width commands, while a resting-posture gate analogous to our drift-calibrated blank prevents unintended stimulation tremors under electrode drift.
+\end{enumerate}
+Consequently, a unified Tomris-Hybrid firmware stack deployed on high-bandwidth implants could simultaneously decode speech from ventral precentral arrays and limb movement from dorsal/hand-knob arrays within one coherent drift-compensated architecture, offering comprehensive functional reintegration for individuals with tetraplegia and anarthria.
+
+% -----------------------------------------------------------------------------
+\subsection{Methodological Limitations and Future Work}
+\label{subsec:limitations}
+
+Several limitations of the present study must be stated transparently to guide interpretation and future work. First, all recordings come from a single clinical trial participant (T15) across six held-out test days; multi-participant clinical generalization across diverse etiologies of paralysis remains to be established. Second, due to computational budget ($11.5$--$14.3$ GPU-hours per 50,000-step run), the final Tomris-Hybrid model was trained with a single random seed (\texttt{s0}); consequently, our 95\% bootstrap intervals quantify test-session and trial sampling uncertainty rather than seed-to-seed initialization variance, and the 27-run three-seed component ablation matrix registered in \path{experiments/tomris-hybrid-2026.json} (including the 5.29M-parameter matched \path{gru-control} sharing DSE and the articulatory head) has not yet been executed in full. In particular, much of the accuracy jump between \texttt{hybrid-s0} and \texttt{ft-hybrid-trainval-s0} reflects temporal proximity from including validation days closer to the test period, so individual architectural contributions within the final checkpoint are not yet isolated across multiple seeds. Third, trial order within each session follows source file indexing without hardware wall-clock timestamps, and reference labels represent cue-derived canonical CMUdict phonemes rather than acoustic transcriptions. Future studies will complete the three-seed registered ablation grid, evaluate closed-loop pseudo-label adaptation (Track B), and validate the motor-synergy task head on public intracortical reaching and grasping benchmarks.
+
+% =============================================================================
+\vspace{0.5cm}
+\noindent{\footnotesize
+% Note: Co-authors may append their contribution statements here during collaborative editing.
+\textbf{Author Contributions}\ \ \textbf{KP:} Conceptualization, Tomris-Hybrid Architecture Design (DSE, MGSM ladder, articulator-factored head, drift-calibrated blank) and Registered Experiment Plan, Core Pipeline Engineering (\path{model.py}, \path{train.py}, \path{evaluate.py}, \path{pipeline.py}), One-Command Live Evaluation Runner (\path{run.py}), End-to-End Verification and Bug Fixes, Writing- Original Draft Preparation, Reviewing and Editing.
+
+\vspace{0.25cm}
+\noindent\textbf{Funding}\ \ The author has not disclosed any external funding.
+
+\vspace{0.25cm}
+\noindent\textbf{Data and Code Availability}\ \ The May 2026 BrainGate T15 neural dataset is publicly available on Dryad under CC0 1.0 (\url{https://doi.org/10.5061/dryad.2280gb64f}). The complete open-source Python pipeline, registered experiment plans, leak-filtered FineWeb 3-gram language model (\texttt{lm-fineweb-3gram}), pretrained Tomris-Hybrid and baseline checkpoints (\texttt{model-ft-hybrid-trainval-s0}, \texttt{models-2026-baselines}), frozen test predictions (\texttt{results-hybrid-test}), and one-command live evaluation and reporting CLIs (\texttt{run} and \texttt{report}) are publicly available on GitHub at \url{https://github.com/Gestusition/paralysis-machine-learning-pipeline}.}
+
+\vspace{0.35cm}
+\noindent{\normalsize\sffamily\bfseries Declarations}\\[0.4ex]
+{\footnotesize\noindent\textbf{Conflict of interest}\ \ The author certifies that there are no affiliations with or involvement in any organization or entity with any financial interest or non-financial interest in the subject matter or materials discussed in this manuscript.}
+
+% =============================================================================
+\bibliographystyle{apalike}
+\bibliography{references}
+
+% =============================================================================
+\vspace{0.6cm}
+\noindent\rule{\textwidth}{0.6pt}\\[0.8ex]
+% Note: Co-authors may append their names and emails here during collaborative editing.
+{\large\sffamily\bfseries Author and Affiliation}\\[1.2ex]
+{\normalsize\sffamily\bfseries
+K{\i}ra\c{c} Polatkan\textsuperscript{1}}\\[1.4ex]
+{\footnotesize\sffamily
+\textbf{Corresponding author:} K{\i}ra\c{c} Polatkan (\href{mailto:polatkankirac@gmail.com}{polatkankirac@gmail.com})\\[0.6ex]
+\textbf{GitHub Repository:} \url{https://github.com/Gestusition/paralysis-machine-learning-pipeline}\\[1.2ex]
+\textsuperscript{1}\ Faculty of Engineering and Architecture, Department of Computer Engineering, Istanbul Arel University, Istanbul, Turkey}
+
+\end{document}
