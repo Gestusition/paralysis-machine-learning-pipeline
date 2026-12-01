@@ -855,8 +855,11 @@ def test_run_latex_builds_without_torch_or_data(tmp_path: Path, monkeypatch, cap
     assert not tex.with_suffix(".aux").exists() and not tex.with_suffix(".log").exists()
     assert len(runner.commands) == 4
     assert f"Built {out_pdf}" in capsys.readouterr().out
+    assert (
+        run_mod.main(["latex", "--tex", str(tex), "--out-pdf", str(tex.with_suffix(".pdf"))]) == 0
+    )
     assert run_mod.main(["--latex", "--tex", str(tex)]) == 0
-    assert len(runner.commands) == 8
+    assert len(runner.commands) == 12
 
 
 def test_run_latex_reports_missing_inputs_and_compiler(tmp_path: Path, capsys) -> None:

@@ -1101,7 +1101,7 @@ def compile_latex(argv: Sequence[str], *, which=None, runner=None) -> int:
     for command in commands:
         completed = runner(command, cwd=directory, capture_output=True, text=True, check=False)
         # BibTeX exits 1 for warnings (for example an unused field); 2 and above are errors.
-        bibtex_warning = Path(command[0]).stem == "bibtex" and completed.returncode == 1
+        bibtex_warning = Path(command[0]).stem.lower() == "bibtex" and completed.returncode == 1
         if completed.returncode != 0 and not bibtex_warning:
             output = (completed.stdout or "") + (completed.stderr or "")
             print(
@@ -1114,7 +1114,7 @@ def compile_latex(argv: Sequence[str], *, which=None, runner=None) -> int:
     if not pdf.exists() or pdf.stat().st_size == 0:
         print(f"[run latex] {engine} finished but {pdf} is missing or empty.", file=sys.stderr)
         return 1
-    if args.out_pdf:
+    if args.out_pdf and args.out_pdf.resolve() != pdf.resolve():
         args.out_pdf.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(pdf, args.out_pdf)
     if args.clean:
