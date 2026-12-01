@@ -30,8 +30,18 @@ LaTeX source, BibTeX bibliography, and reproducible vector figures for:
    ```sh
    uv run --frozen --extra reporting python article/generate_figures.py
    ```
-3. Compile on Overleaf (upload `main.tex`, `references.bib`, and `figures/`) or locally with TeX Live / Tectonic:
+3. Compile from the repository root with one command (uses the first of `tectonic`, `latexmk`,
+   `pdflatex` + `bibtex` or `xelatex` + `bibtex` found on `PATH`; no PyTorch or data needed):
    ```sh
-   cd article
-   pdflatex main && bibtex main && pdflatex main && pdflatex main
+   uv run run latex                        # writes article/main.pdf
+   uv run run latex --regenerate-figures   # steps 2 and 3 together
+   uv run run latex --clean                # remove auxiliary files afterwards
    ```
+   Or upload `main.tex`, `references.bib` and `figures/` to Overleaf, or run
+   `pdflatex main && bibtex main && pdflatex main && pdflatex main` inside `article/`.
+
+## Editing the article
+
+The article is shared work: Kıraç leads the draft, and Kıraç, Arda and Davut all edit and review
+it. Edit `main.tex` (and `references.bib`), never `main.pdf` directly; rebuild the PDF with
+`run latex` and describe what you changed in the pull request.

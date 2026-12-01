@@ -71,27 +71,110 @@ def test_find_gpu_python(tmp_path: Path) -> None:
     assert run_mod.find_gpu_python(tmp_path) == win_py
 
 
+def _gpu_backends(monkeypatch, *, gpu=False, rocm=False, xpu=False, mps=False) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: gpu)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _idx: "Mock GPU")
+    monkeypatch.setattr(run_mod, "_rocm_build", lambda: rocm)
+    monkeypatch.setattr(run_mod, "_xpu_available", lambda: xpu)
+    monkeypatch.setattr(run_mod, "_xpu_label", lambda: "Intel oneAPI XPU (Mock Arc)")
+    monkeypatch.setattr(run_mod, "_mps_available", lambda: mps)
+
+
 def test_resolve_device_modes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run_mod.resolve_device("cpu") == ("cpu", "CPU")
     with pytest.raises(ValueError, match="device must be"):
         run_mod.resolve_device("tpu")
 
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    monkeypatch.setattr(run_mod, "_mps_available", lambda: False)
-    assert run_mod.resolve_device("auto") == ("cpu", "CPU (CUDA/MPS not available)")
-    with pytest.raises(ValueError, match="CUDA requested"):
-        run_mod.resolve_device("cuda")
-    with pytest.raises(ValueError, match="MPS requested"):
-        run_mod.resolve_device("mps")
+    _gpu_backends(monkeypatch)
+    assert run_mod.resolve_device("auto") == ("cpu", run_mod.NO_GPU_LABEL)
+    for device, message in [
+        ("cuda", "CUDA requested"),
+        ("rocm", "AMD ROCm requested"),
+        ("xpu", "Intel oneAPI XPU requested"),
+        ("oneapi", "Intel oneAPI XPU requested"),
+        ("mps", "MPS requested"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            run_mod.resolve_device(device)
 
-    monkeypatch.setattr(run_mod, "_mps_available", lambda: True)
+    _gpu_backends(monkeypatch, mps=True)
     assert run_mod.resolve_device("auto") == ("mps", "Apple Silicon MPS (Metal GPU)")
     assert run_mod.resolve_device("mps") == ("mps", "Apple Silicon MPS (Metal GPU)")
 
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _idx: "Mock RTX 4060")
-    assert run_mod.resolve_device("auto") == ("cuda", "CUDA (Mock RTX 4060)")
-    assert run_mod.resolve_device("cuda") == ("cuda", "CUDA (Mock RTX 4060)")
+    _gpu_backends(monkeypatch, gpu=True, mps=True, xpu=True)
+    assert run_mod.resolve_device("auto") == ("cuda", "CUDA (Mock GPU)")
+    assert run_mod.resolve_device("cuda") == ("cuda", "CUDA (Mock GPU)")
+    with pytest.raises(ValueError, match="AMD ROCm requested"):
+        run_mod.resolve_device("rocm")
+
+
+def test_resolve_device_distinguishes_amd_rocm_from_nvidia(monkeypatch) -> None:
+    _gpu_backends(monkeypatch, gpu=True, rocm=True)
+    assert run_mod.resolve_device("auto") == ("cuda", "AMD ROCm (Mock GPU)")
+    assert run_mod.resolve_device("rocm") == ("cuda", "AMD ROCm (Mock GPU)")
+    with pytest.raises(ValueError, match="use --device rocm"):
+        run_mod.resolve_device("cuda")
+
+
+def test_resolve_device_selects_intel_xpu_before_mps(monkeypatch) -> None:
+    _gpu_backends(monkeypatch, xpu=True, mps=True)
+    expected = ("xpu", "Intel oneAPI XPU (Mock Arc)")
+    assert run_mod.resolve_device("auto") == expected
+    assert run_mod.resolve_device("xpu") == expected
+    assert run_mod.resolve_device("oneapi") == expected
+
+
+def test_backend_probes_tolerate_builds_without_rocm_or_xpu(monkeypatch) -> None:
+    def fake_torch(**attributes):
+        monkeypatch.setattr(run_mod, "_torch", lambda: SimpleNamespace(**attributes))
+
+    fake_torch(version=SimpleNamespace(hip="6.2"))
+    assert run_mod._rocm_build() is True
+    fake_torch(version=SimpleNamespace())
+    assert run_mod._rocm_build() is False
+
+    fake_torch()
+    assert run_mod._xpu_available() is False
+    assert run_mod._xpu_label() == "Intel oneAPI XPU"
+
+    def broken():
+        raise RuntimeError("no driver")
+
+    fake_torch(xpu=SimpleNamespace(is_available=broken, get_device_name=lambda _i: broken()))
+    assert run_mod._xpu_available() is False
+    assert run_mod._xpu_label() == "Intel oneAPI XPU"
+    fake_torch(xpu=SimpleNamespace(is_available=lambda: True, get_device_name=lambda _i: "Arc"))
+    assert run_mod._xpu_available() is True
+    assert run_mod._xpu_label() == "Intel oneAPI XPU (Arc)"
+
+
+def test_gpu_environment_is_tried_only_when_the_requested_gpu_is_missing(monkeypatch) -> None:
+    _gpu_backends(monkeypatch)
+    assert [run_mod.wants_gpu_environment(d) for d in ("auto", "cuda", "rocm", "xpu")] == [
+        True,
+        True,
+        True,
+        True,
+    ]
+    assert not run_mod.wants_gpu_environment("cpu")
+    assert not run_mod.wants_gpu_environment("mps")
+    _gpu_backends(monkeypatch, gpu=True, rocm=True)
+    assert not run_mod.wants_gpu_environment("auto")
+    assert not run_mod.wants_gpu_environment("rocm")
+    assert run_mod.wants_gpu_environment("cuda")
+    _gpu_backends(monkeypatch, xpu=True)
+    assert not run_mod.wants_gpu_environment("xpu")
+    assert not run_mod.wants_gpu_environment("oneapi")
+    assert run_mod.wants_gpu_environment("rocm")
+
+
+def test_main_reports_an_unavailable_device_without_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    _gpu_backends(monkeypatch)
+    monkeypatch.setenv("PARALYSIS_RUN_NO_REEXEC", "1")
+    assert run_mod.main(["--device", "rocm"]) == 1
+    assert "AMD ROCm requested" in capsys.readouterr().err
 
 
 def test_load_decode_settings_and_sentences(tmp_path: Path) -> None:
@@ -693,3 +776,138 @@ def test_lm_workers_are_capped_by_physical_memory(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(run_mod.os, "sysconf", unsupported, raising=False)
     monkeypatch.setattr(run_mod.sys, "platform", "linux")
     assert run_mod.physical_memory() is None
+
+
+def _article(tmp_path: Path, *, bib: bool = True) -> Path:
+    article = tmp_path / "article"
+    article.mkdir()
+    (article / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
+    if bib:
+        (article / "references.bib").write_text("", encoding="utf-8")
+    return article / "main.tex"
+
+
+def _which(*available: str):
+    return lambda name: f"/tex/{name}" if name in available else None
+
+
+class _TexRunner:
+    """Records commands; writes the PDF on the last one unless told to fail."""
+
+    def __init__(
+        self, tex: Path, *, fail_on: str | None = None, code: int = 1, pdf=b"%PDF"
+    ) -> None:
+        self.tex, self.fail_on, self.code, self.pdf = tex, fail_on, code, pdf
+        self.commands: list[list[str]] = []
+
+    def __call__(self, command, **kwargs):
+        self.commands.append(list(command))
+        if kwargs.get("cwd") is not None:
+            assert Path(kwargs["cwd"]) == self.tex.parent
+        if self.fail_on and Path(command[0]).name == self.fail_on:
+            return SimpleNamespace(
+                returncode=self.code,
+                stdout="noise\n! Undefined control sequence.\nl.12 \\foo\n",
+                stderr="",
+            )
+        if self.pdf is not None:
+            self.tex.with_suffix(".pdf").write_bytes(self.pdf)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+
+def test_latex_plan_prefers_tectonic_then_latexmk_then_pdflatex_and_xelatex() -> None:
+    assert run_mod.latex_plan("main", _which()) is None
+    assert run_mod.latex_plan("main", _which("tectonic", "pdflatex", "bibtex")) == (
+        "tectonic",
+        [["/tex/tectonic", "-X", "compile", "main.tex"]],
+    )
+    name, commands = run_mod.latex_plan("main", _which("latexmk", "pdflatex", "bibtex"))
+    assert name == "latexmk" and commands[0][1:] == [
+        "-pdf",
+        "-interaction=nonstopmode",
+        "-halt-on-error",
+        "main.tex",
+    ]
+    name, commands = run_mod.latex_plan("main", _which("pdflatex", "bibtex"))
+    assert name == "pdflatex + bibtex"
+    assert [c[0] for c in commands] == [
+        "/tex/pdflatex",
+        "/tex/bibtex",
+        "/tex/pdflatex",
+        "/tex/pdflatex",
+    ]
+    assert run_mod.latex_plan("main", _which("pdflatex")) is None
+    name, commands = run_mod.latex_plan("main", _which("xelatex", "bibtex"))
+    assert name == "xelatex + bibtex" and commands[0][0] == "/tex/xelatex"
+
+
+def test_run_latex_builds_without_torch_or_data(tmp_path: Path, monkeypatch, capsys) -> None:
+    tex = _article(tmp_path)
+    runner = _TexRunner(tex)
+    monkeypatch.setattr(run_mod, "_torch", lambda: pytest.fail("run latex must not import torch"))
+    monkeypatch.setattr(run_mod.shutil, "which", _which("pdflatex", "bibtex"))
+    monkeypatch.setattr(run_mod.subprocess, "run", runner)
+    for suffix in (".aux", ".log", ".bbl"):
+        tex.with_suffix(suffix).write_text("x", encoding="utf-8")
+    out_pdf = tmp_path / "out" / "paper.pdf"
+    assert run_mod.main(["latex", "--tex", str(tex), "--out-pdf", str(out_pdf), "--clean"]) == 0
+    assert out_pdf.read_bytes() == b"%PDF"
+    assert not tex.with_suffix(".aux").exists() and not tex.with_suffix(".log").exists()
+    assert len(runner.commands) == 4
+    assert f"Built {out_pdf}" in capsys.readouterr().out
+    assert (
+        run_mod.main(["latex", "--tex", str(tex), "--out-pdf", str(tex.with_suffix(".pdf"))]) == 0
+    )
+    assert run_mod.main(["--latex", "--tex", str(tex)]) == 0
+    assert len(runner.commands) == 12
+
+
+def test_run_latex_reports_missing_inputs_and_compiler(tmp_path: Path, capsys) -> None:
+    assert run_mod.compile_latex(["--tex", str(tmp_path / "none.tex")]) == 1
+    assert "repository root" in capsys.readouterr().err
+    tex = _article(tmp_path)
+    assert run_mod.compile_latex(["--tex", str(tex)], which=_which(), runner=None) == 1
+    assert "No LaTeX compiler found" in capsys.readouterr().err
+
+
+def test_run_latex_surfaces_tex_errors_and_tolerates_bibtex_warnings(
+    tmp_path: Path, capsys
+) -> None:
+    tex = _article(tmp_path)
+    which = _which("pdflatex", "bibtex")
+    failing = _TexRunner(tex, fail_on="pdflatex", pdf=None)
+    assert run_mod.compile_latex(["--tex", str(tex)], which=which, runner=failing) == 1
+    err = capsys.readouterr().err
+    assert "pdflatex failed (exit 1)" in err and "! Undefined control sequence." in err
+    assert "noise" not in err
+    warning = _TexRunner(tex, fail_on="bibtex", code=1)
+    assert run_mod.compile_latex(["--tex", str(tex)], which=which, runner=warning) == 0
+    tex.with_suffix(".pdf").unlink()
+    broken = _TexRunner(tex, fail_on="bibtex", code=2)
+    assert run_mod.compile_latex(["--tex", str(tex)], which=which, runner=broken) == 1
+    empty = _TexRunner(tex, pdf=b"")
+    assert run_mod.compile_latex(["--tex", str(tex)], which=_which("tectonic"), runner=empty) == 1
+    assert "missing or empty" in capsys.readouterr().err
+
+
+def test_tex_error_lines_falls_back_to_the_output_tail() -> None:
+    assert run_mod.tex_error_lines("a\nb\nc", limit=2) == ["b", "c"]
+
+
+def test_run_latex_regenerates_figures_first(tmp_path: Path, monkeypatch, capsys) -> None:
+    tex = _article(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    which = _which("tectonic")
+    runner = _TexRunner(tex)
+    args = ["--tex", str(tex), "--regenerate-figures"]
+    assert run_mod.compile_latex(args, which=which, runner=runner) == 1
+    assert "--regenerate-figures needs" in capsys.readouterr().err
+    (tex.parent / "generate_figures.py").write_text("", encoding="utf-8")
+    report = tmp_path / "artifacts" / "report" / "report.json"
+    report.parent.mkdir(parents=True)
+    report.write_text("{}", encoding="utf-8")
+    assert run_mod.compile_latex(args, which=which, runner=runner) == 0
+    assert runner.commands[0][1].endswith("generate_figures.py")
+    failing = _TexRunner(tex, fail_on=Path(run_mod.sys.executable).name)
+    assert run_mod.compile_latex(args, which=which, runner=failing) == 1
+    assert "Figure generation failed" in capsys.readouterr().err

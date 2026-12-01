@@ -55,7 +55,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[LE]{\small\sffamily A Novel Hybrid Intracortical Speech Decoding Model}
-\fancyhead[RO]{\small\sffamily K. Polatkan}
+\fancyhead[RO]{\small\sffamily K. Polatkan \& D. C. C\"{u}ci}
 \fancyfoot[LE,RO]{\small\sffamily\thepage}
 \renewcommand{\headrulewidth}{0.6pt}
 \renewcommand{\footrulewidth}{0pt}
@@ -94,13 +94,13 @@
 \vspace{0.55cm}
 
 {\noindent\normalsize\sffamily\bfseries
-K{\i}ra\c{c} Polatkan\textsuperscript{1}\par}
+K{\i}ra\c{c} Polatkan\textsuperscript{1} $\cdot$ Davut Can C\"{u}ci\textsuperscript{1}\par}
 
 \vspace{0.35cm}
 {\noindent\footnotesize\sffamily
 Completed: 26 November 2026 / Verified Frozen Test Protocol: SHA-256 \texttt{e3c5c5be\dots6b5f}\\
 Open-Source Pipeline \& Pretrained Checkpoints: \url{https://github.com/Gestusition/paralysis-machine-learning-pipeline}\\
-\copyright\ The Author 2026\par}
+\copyright\ The Authors 2026\par}
 
 \vspace{0.55cm}
 
@@ -179,7 +179,7 @@ We develop \textbf{Tomris-Hybrid}, a causal sequential hybrid architecture in wh
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig1_error_evolution.pdf}
-  \caption{Diagnostic error-mode decomposition and evolutionary trajectory of the Tomris family. \textbf{(a)} Decomposition of frozen test errors (42,321 tokens) into substitutions, deletions, and insertions, illustrating severe blank-deletion collapse ($14.20\%$--$22.04\%$ of reference tokens) in standalone models and its $12\times$--$15\times$ elimination ($1.47\%$) in Tomris-Hybrid. \textbf{(b)} Evolutionary reduction in Phoneme Error Rate across validation milestones and final frozen test evaluation relative to the $\le 10\%$ PER ($\ge 90\%$ success) clinical target.}
+  \caption{Diagnostic error-mode decomposition and evolutionary trajectory of the Tomris family. \textbf{(a)} Decomposition of frozen test errors (42,321 tokens) into substitutions, deletions, and insertions, illustrating severe blank-deletion collapse ($14.20\%$--$22.04\%$ of reference tokens) in standalone models and its roughly $10\times$--$15\times$ reduction (to $1.47\%$) in Tomris-Hybrid. \textbf{(b)} Evolutionary reduction in Phoneme Error Rate across validation milestones and final frozen test evaluation relative to the $\le 10\%$ PER ($\ge 90\%$ success) clinical target.}
   \label{fig:error_evolution}
 \end{figure}
 
@@ -432,7 +432,7 @@ During validation decoding of \texttt{hybrid-s0}, an internal 3-gram language mo
 
 To guarantee full auditability, two dedicated command-line modules govern evaluation and article reporting:
 \begin{enumerate}[label=\arabic*.,leftmargin=1.8em,itemsep=2pt,topsep=3pt]
-  \item \textbf{Live Multi-Accelerator Runner (\texttt{run} / \texttt{run.py}):} Executes trained checkpoints directly on the 1,750-trial test split without retraining, automatically detecting hardware accelerators (NVIDIA CUDA, Apple Silicon Metal MPS, and extensible device routing for AMD ROCm and Intel oneAPI XPU, with CPU fallback), verifying release SHA-256 digests, and exporting per-trial predictions, live latency telemetry, and decoded transcripts (\texttt{summary.json}).
+  \item \textbf{Live Multi-Accelerator Runner (\texttt{run} / \texttt{run.py}):} Executes trained checkpoints directly on the 1,750-trial test split without retraining, automatically selecting a hardware accelerator (NVIDIA CUDA or AMD ROCm, then Intel oneAPI XPU, then Apple Silicon Metal MPS, with CPU fallback), downloading and SHA-256-verifying the released checkpoints, and exporting per-trial baseline predictions, live latency telemetry, and decoded transcripts (\texttt{summary.json}). The same entry point compiles this manuscript (\texttt{run latex}).
   \item \textbf{Integrity-Checked Reporting Suite (\texttt{report} / \path{reporting.py}):} Consumes frozen per-trial outputs (\path{decoded.jsonl}, \path{predictions.jsonl}) and the 31-run baseline audit ledger (\path{voice-2026-audit.json}), refusing to emit any table unless every model covers the exact 1,750 frozen test IDs (SHA-256 \texttt{05c20ad6\dots dc56}), joins \path{trials.csv}, and matches released metrics to within $10^{-9}$, before computing 10,000-resample percentile bootstrap 95\% confidence intervals at both session (6 days) and trial (1,750 trials) granularity.
 \end{enumerate}
 
@@ -550,7 +550,7 @@ Table~\ref{tab:per_day} and Fig.~\ref{fig:per_by_day} examine cross-day drift ac
   \end{tabularx}
 \end{table}
 
-Table~\ref{tab:ablations_samples} consolidates the matched baseline component controls that directly informed Tomris-Hybrid's architecture (Part A) alongside representative live-decoded test sentences produced by \texttt{run.py} on an NVIDIA GeForce RTX 4060 Laptop GPU (Part B). In live hardware execution (\texttt{summary.json}), evaluating all 1,750 held-out test trials required just \textbf{34.59 seconds} on CUDA for the 5.31M-parameter Tomris-Hybrid neural forward pass ($\approx \mathbf{19.8\,\text{ms}}$ per multi-second trial, well over $100\times$ faster than real time) and \textbf{35.73 seconds} on CPU for parallelized beam-32 FineWeb 3-gram decoding ($\approx \mathbf{20.4\,\text{ms}}$ per trial), confirming that the entire sequential hybrid stack easily satisfies real-time causal streaming budgets on consumer hardware.
+Table~\ref{tab:ablations_samples} consolidates the matched baseline component controls that directly informed Tomris-Hybrid's architecture (Part A) alongside representative live-decoded test sentences produced by \texttt{run.py} on an NVIDIA GeForce RTX 4060 Laptop GPU (Part B). In live hardware execution (\texttt{summary.json}), evaluating all 1,750 held-out test trials required just \textbf{34.59 seconds} on CUDA for the 5.31M-parameter Tomris-Hybrid neural forward pass ($\approx \mathbf{19.8\,\text{ms}}$ per multi-second trial, well over $100\times$ faster than real time) and \textbf{35.73 seconds} on CPU for parallelized beam-32 FineWeb 3-gram decoding ($\approx \mathbf{20.4\,\text{ms}}$ per trial), confirming that the entire sequential hybrid stack easily satisfies real-time causal streaming budgets on consumer hardware. To check that these numbers do not depend on the evaluation hardware, the full pipeline was independently rerun from a fresh clone on a different platform (Apple Silicon MPS, 8\,GB unified memory): the Dryad archive was re-downloaded and re-hashed, the preparation reproduced every frozen split and metadata digest, and \texttt{run.py} fetched and SHA-256-verified all checkpoints before scoring the 1,750 test trials. Tomris-Hybrid D0 reproduced $9.71\%$ PER exactly; D2 gave $6.55\%$ PER and $10.44\%$ WER (3 phoneme errors more than the frozen CUDA decoding); and the four seed-0 baselines matched their frozen ledgers to within 0--3 of more than 19,900 errors each, which is consistent with floating-point differences between GPU backends.
 
 % =============================================================================
 \section{Conclusion}
@@ -558,7 +558,7 @@ Table~\ref{tab:ablations_samples} consolidates the matched baseline component co
 
 Restoring rapid, reliable communication to people with paralysis requires intracortical decoders that remain accurate across weeks of chronic neural recording drift without burdening patients with daily supervised recalibration. In this study, we introduced \textbf{Tomris-Hybrid}, a strictly causal sequential hybrid learning algorithm verified on the May 2026 BrainGate T15 intracortical neural release \citep{wairagkar2025instantaneous,wairagkar2026dryad}. Rather than averaging standalone predictors, Tomris-Hybrid models cross-day non-stationarity implicitly by chaining four complementary stages: (1) an unsupervised Day-State Encoder that summarizes first- and second-order statistics of earlier unlabelled trials on the same day to drive per-channel FiLM modulation and rank-4 per-array subspace remapping; (2) a drift-aware array router and three-stage Memory-Gated Scale Mixture ladder refined via intermediate CTC self-conditioning; (3) a fixed $41 \times 27$ articulator-factored CTC projection with manner, place, and voicing auxiliary tiers; and (4) a day-state-calibrated blank logit shift coupled with prefix beam search over a 30,075-word CMUdict lexicon and a leak-filtered 3-million-sentence FineWeb 3-gram language model.
 
-Across 1,750 unseen chronological test trials (42,321 reference phoneme tokens), Tomris-Hybrid lowered Phoneme Error Rate from $48.87\%$--$51.30\%$ in three-seed GRU, Tomris-Preview, and Tomris-Fusion baselines to \textbf{9.71\%} under pure neural greedy decoding (\textbf{90.29\%} success, eliminating cross-day blank-deletion collapse by $12\times$--$15\times$) and to \textbf{6.55\% PER} (\textbf{93.45\% test success}, \textbf{10.42\% WER}) with FineWeb 3-gram decoding. Every checkpoint, split table, leak-filtered text digest, and 10,000-resample bootstrap confidence interval is reproducibly audited through open-source CLI tooling (\texttt{run.py} and \texttt{reporting.py}).
+Across 1,750 unseen chronological test trials (42,321 reference phoneme tokens), Tomris-Hybrid lowered Phoneme Error Rate from $48.87\%$--$51.30\%$ in three-seed GRU, Tomris-Preview, and Tomris-Fusion baselines to \textbf{9.71\%} under pure neural greedy decoding (\textbf{90.29\%} success, reducing cross-day blank deletions roughly $10\times$--$15\times$, from $14.2\%$--$22.0\%$ to $1.47\%$ of reference tokens) and to \textbf{6.55\% PER} (\textbf{93.45\% test success}, \textbf{10.42\% WER}) with FineWeb 3-gram decoding. Every checkpoint, split table, leak-filtered text digest, and 10,000-resample bootstrap confidence interval is reproducibly audited through open-source CLI tooling (\texttt{run.py} and \texttt{reporting.py}).
 
 % =============================================================================
 \section{Discussion}
@@ -569,7 +569,7 @@ Across 1,750 unseen chronological test trials (42,321 reference phoneme tokens),
 
 From a clinical and human-centered standpoint, crossing the $90\%$ phoneme accuracy threshold ($93.45\%$ test success; $10.42\%$ WER, reaching $98.10\%$ success on proximate test days) without requiring any target-day labels marks an important step toward practical, home-ready assistive neurotechnology. For individuals locked in by advanced ALS or brainstem stroke, losing speech severs social agency, medical self-advocacy, and employment. Supervised daily recalibration routines demand caregiver setup and fatiguing repetition of known cue blocks before free communication can even begin. Because Track A1 updates its day-state representation $z_d$ passively from unlabelled neural activity accrued during ordinary use, the hybrid system dynamically self-corrects as additional trials enter the online buffer, closely paralleling dynamic online updating systems \citep{akyuz2023novel}.
 
-Scientific precision requires emphasizing that the empirical recordings analyzed here originate from four percutaneous BrainGate Utah microelectrode arrays \citep{wairagkar2025instantaneous,wairagkar2026dryad} and \emph{not} from a commercial Neuralink device. Nevertheless, our architectural design carries direct engineering relevance for wireless, high-channel-count clinical implants such as the \textbf{Neuralink N1} system \citep[1,024+ electrodes distributed across 64 flexible polymer threads;][]{musk2019integrated} and related next-generation intracortical arrays. High-density flexible threads sample the exact same biophysical signals modeled in our input tensor: extracellular spike-band power and threshold crossings grouped by cortical insertion zone. As channel counts scale from 256 to 1,024 or 4,096 across wireless implants, full-rank $D \times D$ day-alignment matrices become statistically ill-conditioned ($O(D^2)$ parameters) and computationally prohibitive on low-power implant processors, whereas thread micromotion and vascular pulsatility continue to induce localized within-thread drift. Tomris-Hybrid's grouped physical patch embedding, drift-aware group router, and rank-$r$ ($r=4$) per-group \texttt{DayAdapter} scale linearly in the number of anatomical thread groups $O(G C_g r)$ while running in $<20\,\text{ms}$ per utterance on consumer GPUs and supporting multi-vendor inference across NVIDIA CUDA, Apple Silicon MPS, AMD ROCm, and Intel oneAPI XPU environments.
+Scientific precision requires emphasizing that the empirical recordings analyzed here originate from four percutaneous BrainGate Utah microelectrode arrays \citep{wairagkar2025instantaneous,wairagkar2026dryad} and \emph{not} from a commercial Neuralink device. Nevertheless, our architectural design carries direct engineering relevance for wireless, high-channel-count clinical implants such as the \textbf{Neuralink N1} system \citep[1,024+ electrodes distributed across 64 flexible polymer threads;][]{musk2019integrated} and related next-generation intracortical arrays. High-density flexible threads sample the exact same biophysical signals modeled in our input tensor: extracellular spike-band power and threshold crossings grouped by cortical insertion zone. As channel counts scale from 256 to 1,024 or 4,096 across wireless implants, full-rank $D \times D$ day-alignment matrices become statistically ill-conditioned ($O(D^2)$ parameters) and computationally prohibitive on low-power implant processors, whereas thread micromotion and vascular pulsatility continue to induce localized within-thread drift. Tomris-Hybrid's grouped physical patch embedding, drift-aware group router, and rank-$r$ ($r=4$) per-group \texttt{DayAdapter} scale linearly in the number of anatomical thread groups $O(G C_g r)$ while running in $<20\,\text{ms}$ per utterance on consumer GPUs. The evaluation code is device-agnostic: it has been verified end to end on NVIDIA CUDA and Apple Silicon MPS, and it selects AMD ROCm and Intel oneAPI XPU devices, which remain to be validated on that hardware.
 
 % -----------------------------------------------------------------------------
 \subsection{Engineering Generalization Beyond Speech: Limb and Prosthetic Motor Control}
@@ -594,17 +594,17 @@ Several limitations of the present study must be stated transparently to guide i
 \vspace{0.5cm}
 \noindent{\footnotesize
 % Note: Co-authors may append their contribution statements here during collaborative editing.
-\textbf{Author Contributions}\ \ \textbf{KP:} Conceptualization, Tomris-Hybrid Architecture Design (DSE, MGSM ladder, articulator-factored head, drift-calibrated blank) and Registered Experiment Plan, Core Pipeline Engineering (\path{model.py}, \path{train.py}, \path{evaluate.py}, \path{pipeline.py}), One-Command Live Evaluation Runner (\path{run.py}), End-to-End Verification and Bug Fixes, Writing- Original Draft Preparation, Reviewing and Editing.
+\textbf{Author Contributions}\ \ \textbf{KP:} Conceptualization, Tomris-Hybrid Architecture Design (DSE, MGSM ladder, articulator-factored head, drift-calibrated blank) and Registered Experiment Plan, Core Pipeline Engineering (\path{model.py}, \path{train.py}, \path{evaluate.py}, \path{pipeline.py}), One-Command Live Evaluation Runner (\path{run.py}), End-to-End Verification and Bug Fixes, Writing- Original Draft Preparation, Reviewing and Editing. \textbf{DCC:} Data Curation (selection, verified download, preparation and chronological splitting of the May 2026 T15 release; \path{voice.py}, \path{download.py}, \path{split.py}, \path{preprocessing.py}), Legacy Pipeline Cleanup, Bootstrap Confidence Intervals (\path{intervals.py}), Reporting Module and Article Tables and Charts (\path{reporting.py}), Baseline Checkpoint Verification, Multi-Vendor Device Support and Manuscript Build in \path{run.py}, Independent Cross-Platform Reproduction, Reviewing and Editing.
 
 \vspace{0.25cm}
-\noindent\textbf{Funding}\ \ The author has not disclosed any external funding.
+\noindent\textbf{Funding}\ \ The authors have not disclosed any external funding.
 
 \vspace{0.25cm}
 \noindent\textbf{Data and Code Availability}\ \ The May 2026 BrainGate T15 neural dataset is publicly available on Dryad under CC0 1.0 (\url{https://doi.org/10.5061/dryad.2280gb64f}). The complete open-source Python pipeline, registered experiment plans, leak-filtered FineWeb 3-gram language model (\texttt{lm-fineweb-3gram}), pretrained Tomris-Hybrid and baseline checkpoints (\texttt{model-ft-hybrid-trainval-s0}, \texttt{models-2026-baselines}), frozen test predictions (\texttt{results-hybrid-test}), and one-command live evaluation and reporting CLIs (\texttt{run} and \texttt{report}) are publicly available on GitHub at \url{https://github.com/Gestusition/paralysis-machine-learning-pipeline}.}
 
 \vspace{0.35cm}
 \noindent{\normalsize\sffamily\bfseries Declarations}\\[0.4ex]
-{\footnotesize\noindent\textbf{Conflict of interest}\ \ The author certifies that there are no affiliations with or involvement in any organization or entity with any financial interest or non-financial interest in the subject matter or materials discussed in this manuscript.}
+{\footnotesize\noindent\textbf{Conflict of interest}\ \ The authors certify that there are no affiliations with or involvement in any organization or entity with any financial interest or non-financial interest in the subject matter or materials discussed in this manuscript.}
 
 % =============================================================================
 \bibliographystyle{apalike}
@@ -614,11 +614,12 @@ Several limitations of the present study must be stated transparently to guide i
 \vspace{0.6cm}
 \noindent\rule{\textwidth}{0.6pt}\\[0.8ex]
 % Note: Co-authors may append their names and emails here during collaborative editing.
-{\large\sffamily\bfseries Author and Affiliation}\\[1.2ex]
+{\large\sffamily\bfseries Authors and Affiliation}\\[1.2ex]
 {\normalsize\sffamily\bfseries
-K{\i}ra\c{c} Polatkan\textsuperscript{1}}\\[1.4ex]
+K{\i}ra\c{c} Polatkan\textsuperscript{1} $\cdot$ Davut Can C\"{u}ci\textsuperscript{1}}\\[1.4ex]
 {\footnotesize\sffamily
 \textbf{Corresponding author:} K{\i}ra\c{c} Polatkan (\href{mailto:polatkankirac@gmail.com}{polatkankirac@gmail.com})\\[0.6ex]
+\textbf{Co-author:} Davut Can C\"{u}ci (\href{mailto:davutcancuci93@gmail.com}{davutcancuci93@gmail.com})\\[0.6ex]
 \textbf{GitHub Repository:} \url{https://github.com/Gestusition/paralysis-machine-learning-pipeline}\\[1.2ex]
 \textsuperscript{1}\ Faculty of Engineering and Architecture, Department of Computer Engineering, Istanbul Arel University, Istanbul, Turkey}
 

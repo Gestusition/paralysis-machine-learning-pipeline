@@ -5,6 +5,9 @@ The main study **actually trains on the May 2026 T15 neural release**; it is not
 just a source catalogue. Kıraç and Davut's implementation, registered experiments
 and validation tasks in the README are complete. Article writing, the article
 reporting module, article charts and existing CI maintenance remain Arda's work.
+(Later handoffs: Davut implemented the reporting module and its charts in #32; Kıraç
+leads the LaTeX article draft, and article editing and review are shared by Kıraç,
+Arda and Davut. See the README's Team responsibilities.)
 
 The instructor's minimum year means **dataset publication**, preferably 2026.
 The publisher lists the neural archive only in its May 08, 2026 version; the initial
