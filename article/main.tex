@@ -134,7 +134,7 @@ As detailed in Section~\ref{sec:hybrid}, the primary contributions of this study
   \item Establishes an engineering generalization framework showing how the modality-agnostic DSE and MGSM backbone can be coupled with kinematic or grasp task heads to drive limb prostheses, functional electrical stimulation, and next-generation high-channel implants such as Neuralink \citep{musk2019integrated,ajiboye2017restoration}.
 \end{itemize}
 
-The remainder of the article is organized as follows. Subsections~\ref{subsec:gru_ctc}--\ref{subsec:lm_beam} review the foundational mathematical formulations integrated into our pipeline. Section~\ref{sec:hybrid} presents the evolutionary diagnosis and the complete \textbf{Tomris-Hybrid} algorithm. Section~\ref{sec:experiments} describes the May 2026 BrainGate T15 dataset, the leak-filtered FineWeb corpus, the reproducible evaluation infrastructure, and the experimental comparisons in Section~\ref{subsec:results}. Section~\ref{sec:conclusion} summarizes our conclusions, and Section~\ref{sec:discussion} discusses clinical translation to Neuralink-class devices, limb motor restoration, and methodological limitations.
+The remainder of the article is organized as follows. Subsections~\ref{subsec:gru_ctc}--\ref{subsec:lm_beam} review the foundational mathematical formulations integrated into our pipeline. Section~\ref{sec:hybrid} presents the evolutionary diagnosis and the complete \textbf{Tomris-Hybrid} algorithm. Section~\ref{sec:experiments} describes the May 2026 BrainGate T15 dataset, the leak-filtered FineWeb corpus, the reproducible evaluation infrastructure, and the experimental comparisons in Section~\ref{subsec:results}. Section~\ref{sec:conclusion} summarizes our conclusions, and Section~\ref{sec:discussion} discusses clinical translation to Neuralink-class devices, limb motor restoration, and methodological limitations. Appendices~\ref{app:architecture}--\ref{app:software} provide the complete architectural specification and parameter budget, the training recipe and staged decision gates, the registered ablation matrix, extended baseline and Tomris-Hybrid results, the dataset preparation and leakage controls, and the software verification and reproduction procedure.
 
 % -----------------------------------------------------------------------------
 \subsection{Recurrent Sequence Modeling and Connectionist Temporal Classification}
@@ -589,6 +589,417 @@ Consequently, a unified Tomris-Hybrid firmware stack deployed on high-bandwidth 
 \label{subsec:limitations}
 
 Several limitations of the present study must be stated transparently to guide interpretation and future work. First, all recordings come from a single clinical trial participant (T15) across six held-out test days; multi-participant clinical generalization across diverse etiologies of paralysis remains to be established. Second, due to computational budget ($11.5$--$14.3$ GPU-hours per 50,000-step run), the final Tomris-Hybrid model was trained with a single random seed (\texttt{s0}); consequently, our 95\% bootstrap intervals quantify test-session and trial sampling uncertainty rather than seed-to-seed initialization variance, and the 27-run three-seed component ablation matrix registered in \path{experiments/tomris-hybrid-2026.json} (including the 5.29M-parameter matched \path{gru-control} sharing DSE and the articulatory head) has not yet been executed in full. In particular, much of the accuracy jump between \texttt{hybrid-s0} and \texttt{ft-hybrid-trainval-s0} reflects temporal proximity from including validation days closer to the test period, so individual architectural contributions within the final checkpoint are not yet isolated across multiple seeds. Third, trial order within each session follows source file indexing without hardware wall-clock timestamps, and reference labels represent cue-derived canonical CMUdict phonemes rather than acoustic transcriptions. Future studies will complete the three-seed registered ablation grid, evaluate closed-loop pseudo-label adaptation (Track B), and validate the motor-synergy task head on public intracortical reaching and grasping benchmarks.
+
+% =============================================================================
+% APPENDICES
+% =============================================================================
+\clearpage
+\appendix
+\counterwithin{table}{section}
+
+\section{Architectural Specification and Parameter Budget}
+\label{app:architecture}
+
+This appendix specifies Tomris-Hybrid at the level of tensor shapes and trainable parameters, so that every quantity in Section~\ref{sec:hybrid} can be traced to a concrete module of the released implementation (\path{hybrid.py}, \path{articulatory.py}). All parameter counts below were obtained by instantiating the released model configuration (\texttt{HybridConfig} defaults) and summing the elements of each submodule; they add up exactly to the 5,314,883 parameters reported in Table~\ref{tab:main_results}. The count does not depend on the number of training sessions, because the full model contains no session lookup table.
+
+\subsection{Tensor Flow and Causality}
+
+The model receives a batch of $B$ trials at 20\,ms resolution, $\hat{X} \in \mathbb{R}^{B \times T_{20} \times 512}$, where the 512 features are ordered as eight contiguous groups of 64 channels (threshold crossings of arrays v6v, M1, 55b, and d6v, followed by spike-band power of the same arrays). The Day-State Encoder consumes a separate context tensor holding the summaries of at most $K$ earlier trials of the same session and returns $z_d \in \mathbb{R}^{B \times 64}$. The causal patch embedding then reduces the sequence to $T_{80} = \lceil T_{20}/4 \rceil$ frames of width $d_{\text{model}} = 384$, and all subsequent stages preserve the shape $B \times T_{80} \times 384$ until the output layer, which emits $B \times T_{80} \times 41$ logits.
+
+Strict causality is enforced at every stage. The patch convolution is left-padded so that the 80\,ms output frame $t$ depends only on the 20\,ms input frames in the interval $[4t-10,\, 4t+3]$, that is, on the current 80\,ms window and the preceding 200\,ms. Every depthwise convolution in the MGSM ladder is likewise left-padded by $(k_c - 1)\,d$ frames for dilation $d$, and every recurrent layer is unidirectional. The scale weights $\pi^{(\ell)}_t$ are computed from the recurrent state $m^{(\ell-1)}_t$, which is itself causal, so the mixture never accesses future frames. Finally, the Day-State Encoder only receives trials whose index precedes the target trial within the same session; the target trial and all later trials are excluded by construction in the context bank (\texttt{ContextBank} in \path{hybrid_train.py}), and dedicated unit tests verify that perturbing future frames, padding, or later trials leaves the current output unchanged.
+
+\subsection{Parameter Budget by Module}
+
+Table~\ref{tab:params} lists the trainable parameters of each module. The three MGSM stages account for 75.8\% of the model, and within each stage the unidirectional GRU memory of width 384 dominates (887,040 parameters per stage). The drift-specific components, namely the Day-State Encoder, the hypernetwork DayAdapter, the router, and the drift-calibrated blank, together comprise 659,786 parameters, or 12.4\% of the total. The first MGSM stage is slightly smaller than the other two because its scale selector is conditioned on the 128-dimensional control state rather than on a 384-dimensional stage output.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Trainable parameters of Tomris-Hybrid by module (released configuration, $d_{\text{model}}=384$)}
+  \label{tab:params}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lXr@{}}
+    \toprule
+    \textbf{Module} & \textbf{Output shape and role} & \textbf{Parameters} \\
+    \midrule
+    Day-State Encoder & Summary MLP ($1088\!\rightarrow\!256\!\rightarrow\!128$, 313,856), attention score (129), output projection to $z_d \in \mathbb{R}^{64}$ (8,256) & 322,305 \\
+    DayAdapter (hypernetwork) & Per-channel FiLM generator (66,560) and rank-4 factors $U_g$, $V_g$ for eight groups (133,120 each) & 332,800 \\
+    Causal patch embedding & Grouped Conv1D, kernel 14, stride 4, $8 \times 64 \rightarrow 8 \times 48$; LayerNorm (768) & 345,216 \\
+    Control GRU & Unidirectional GRU, input $[p_t; z_d]$, width 128 & 221,952 \\
+    Drift-aware router & Linear map $[p_t; c_t; z_d] \rightarrow g_t \in \mathbb{R}^8$ & 4,616 \\
+    MGSM stage 1 & Depthwise branches (9,216), scale selector (772), GLU mixing (295,680), output (147,840), GRU memory (887,040), norms (1,536) & 1,342,084 \\
+    MGSM stages 2 and 3 & As stage 1, with a scale selector conditioned on $[h_t; z_d]$ (1,796) & $2 \times 1{,}343{,}108$ \\
+    Intermediate CTC and self-conditioning & LayerNorm (768), intermediate head (15,785), posterior re-injection (16,128) & 32,681 \\
+    Articulator-factored head & LayerNorm (768), articulatory projection $W_a$ (10,395), residual head $W_{\text{res}}$ (15,785) & 26,948 \\
+    Drift-calibrated blank & Linear map $z_d \rightarrow$ blank shift & 65 \\
+    \midrule
+    \textbf{Total} & & \textbf{5,314,883} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+For comparison, the Stage-1 recipe control (\texttt{s1-gru-recipe-s0}), which shares the global standardizer, the causal patch embedding, and the training recipe but replaces everything downstream with a four-layer unidirectional GRU of width 416, contains 4,585,609 parameters. The registered parameter-matched \texttt{gru-control}, which additionally shares the Day-State Encoder and the articulatory head, contains 5,287,439 parameters ($-0.5\%$ relative to Tomris-Hybrid). The standalone baselines of Table~\ref{tab:main_results} are between 22 and 29 times smaller (181,329 to 240,809 parameters), which is one reason why the comparison in Section~\ref{subsec:results} cannot be read as a pure architectural contrast.
+
+\subsection{Phonological Feature Inventory}
+
+The articulator-factored head uses the frozen binary matrix $M \in \{0,1\}^{41 \times 27}$ (\texttt{articulatory-v1}). Its 27 columns and the assignment of the 39 ARPAbet phonemes are listed in Table~\ref{tab:features}. Two columns are reserved for the CTC blank and the word boundary, so that both non-phonemic classes receive their own learnable articulatory direction. Each consonant activates exactly one place and one manner feature, plus voicing where applicable; each vowel activates the vowel manner, voicing, one height, and one backness feature, together with any rounding, diphthong, or rhotic marker. The approximant \texttt{W} additionally carries the velar and rounded features, reflecting its double articulation. The matrix is not fitted on any data partition, and its SHA-256 digest is stored in every checkpoint so that a modified table cannot silently reuse incompatible weights.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Articulatory feature columns of the frozen matrix $M$ and their phoneme assignments}
+  \label{tab:features}
+  \small
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Tier} & \textbf{Feature columns} & \textbf{Phoneme assignment (ARPAbet)} \\
+    \midrule
+    Reserved & blank, boundary & CTC blank $\varnothing$; word boundary $|$ \\
+    Place (8) & bilabial & P, B, M, W \\
+     & labiodental, dental & F, V; TH, DH \\
+     & alveolar & T, D, N, S, Z, L \\
+     & postalveolar & R, CH, JH, SH, ZH \\
+     & palatal, velar, glottal & Y; K, G, NG (and W); HH \\
+    Manner (6) & stop, fricative & P, B, T, D, K, G; F, V, TH, DH, S, Z, SH, ZH, HH \\
+     & affricate, nasal & CH, JH; M, N, NG \\
+     & approximant, vowel & W, L, R, Y; all 15 vowels \\
+    Voicing (1) & voiced & all voiced consonants and all vowels \\
+    Height (3) & high, mid, low & IH, IY, UH, UW; AH, AO, EH, ER, EY, OW, OY; AA, AE, AW, AY \\
+    Backness (3) & front, central, back & AE, EH, EY, IH, IY; AH, AW, AY, ER; AA, AO, OW, OY, UH, UW \\
+    Modifiers (4) & rounded, diphthong & W, AO, OW, OY, UH, UW; AW, AY, EY, OW, OY \\
+     & rhotic, lateral & R, ER; L \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The three auxiliary tiers are deterministic maps of the phoneme reference that preserve its length $U$. The manner tier has eight classes (tier blank, six manners, boundary), the place tier has eleven classes (tier blank, eight places, a single vowel class, boundary), and the voicing tier has four classes (tier blank, voiceless, voiced, boundary). Because the tier sequences have the same length as the phoneme sequence, adding the tier losses never changes CTC feasibility.
+
+\section{Training Recipe and Staged Decision Gates}
+\label{app:training}
+
+\subsection{Optimization and Augmentation Settings}
+
+Table~\ref{tab:recipe} reports the complete training configuration of \texttt{hybrid-s0} as stored in the released checkpoint. The same recipe was applied without modification to the Stage-1 GRU control, so that the comparison between \texttt{s1-gru-recipe-s0} and \texttt{hybrid-s0} in Section~\ref{subsec:results} isolates the architecture rather than the optimization procedure. Every stochastic operation, including all augmentations and the sampling of synthetic day transforms, is driven by a seeded random number generator, and CTC losses are computed on the CPU, so that an interrupted run resumed from its last checkpoint reproduces the uninterrupted weights bit for bit.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Complete training and augmentation configuration of \texttt{hybrid-s0}}
+  \label{tab:recipe}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Component} & \textbf{Setting} \\
+    \midrule
+    Optimizer & AdamW, learning rate $10^{-3}$, weight decay 0.05, batch 32 \\
+    Schedule & 1,000-step linear warmup, cosine decay to 5\% of the peak rate, 50,000-step budget \\
+    Model averaging and selection & EMA of weights (decay 0.999); validation greedy PER of the EMA weights every 1,000 steps, patience 10 evaluations \\
+    Loss weights & Intermediate CTC 0.3, each tier CTC 0.1, InfoNCE day consistency 0.05 ($\tau = 0.1$) \\
+    Context sampling & $K \in \{0, 1, 2, 4, 8, 16, 32\}$ earlier same-day trials, each summarized from 32 frames sampled without regard to labels; evaluation uses up to 32 earlier trials \\
+    Recency sampling & 50\% uniform over training days, 50\% with weight $\propto \exp((t_d - t_{\max})/60)$ \\
+    Feature noise & White noise $\sigma = 0.6$, per-channel constant offset $\sigma = 0.2$, random walk $\sigma = 0.02$ per frame (all in standardized units) \\
+    Temporal augmentation & Two time masks of at most 0.5\,s each; speed perturbation in $[0.9, 1.1]$ with CTC feasibility re-checked per sample \\
+    Channel augmentation & Channel dropout $p = 0.1$; group dropout $p = 0.1$ with at least one group retained \\
+    Synthetic day transform & Applied with probability 0.8: log-normal gain ($\sigma = 0.2$), Gaussian offset ($\sigma = 0.3$), rank-4 mixing $I + \epsilon UV^{\top}$ ($\epsilon = 0.1$), 3\% dead channels; identical for context and target \\
+    Regularization & Inter-layer dropout 0.2; no internal cuDNN dropout, to keep resumption deterministic \\
+    Hardware and cost & NVIDIA RTX 4060 Ti, PyTorch 2.10.0 with CUDA 12.8; about 1.03\,s per step for \texttt{hybrid-s0} and 0.92\,s per step for the Stage-1 control \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The value of the synthetic day transform follows from the limited number of real recording days. With only 25 training sessions, a hypernetwork that maps a day summary to adapter weights could simply memorize the identity of each session. Applying a freshly sampled, coherent transform to the context and to the target trial turns every mini-batch into a new synthetic day whose distortion can only be undone by reading it from the context, which forces the Day-State Encoder to learn an inversion of drift rather than a session index.
+
+\subsection{Registered Stages and Decision Gates}
+
+Before any Tomris-Hybrid model was trained, the experiment plan \path{experiments/tomris-hybrid-2026.json} registered five sequential stages, each guarded by a decision gate evaluated exclusively on the validation split. The gates were formulated as rules for proceeding to the next stage rather than as predictions, and the plan states in advance what is done when a gate fails. Table~\ref{tab:gates} lists the gates together with their status at the time of writing. Because of the computational budget discussed in Section~\ref{subsec:limitations}, the three-seed families of Stages 2 to 4 were not executed; the study instead proceeded with single-seed runs of the full model and of the registered fine-tuning rule. We report this deviation explicitly so that the single-seed results in Section~\ref{subsec:results} are not mistaken for the outcome of the complete registered protocol.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Registered validation gates and their status}
+  \label{tab:gates}
+  \small
+  \begin{tabularx}{\textwidth}{@{}c>{\raggedright\arraybackslash}p{0.44\textwidth}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Stage} & \textbf{Gate (validation)} & \textbf{Status} \\
+    \midrule
+    1 & Recipe GRU neural PER $\le 33\%$ & Passed with one seed: 21.32\% (\texttt{s1-gru-recipe-s0}) \\
+    2 & Hybrid without DSE $\ge 1$ point better than matched GRU, same sign on 3/3 seeds & Not executed \\
+    3 & Hybrid A1 neural PER $\le 24\%$ and $\ge 5$ points better than Stage 2 on days 153--174 & Absolute criterion met with one seed (18.45\%); the comparison with Stage 2 was not executed \\
+    4 & A1 system PER (D2, three-seed ensemble) $\le 12\%$ & Not met as registered: the single-seed system PER was 14.42\% on the full validation split; no ensemble was trained \\
+    5 & Final train+val models, single test decoding; target A1 system PER $\le 10\%$ & Executed with one seed through the registered fine-tuning rule: 6.55\% \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Selection of the Fine-Tuning Rule}
+
+The final model was produced by a fine-tuning rule that was itself fixed on validation data before the test split was decoded. Two proxy runs fine-tuned the EMA weights of \texttt{hybrid-s0} for 10,000 steps on the training sessions plus the first four validation sessions (2023-12-08 to 2023-12-29), at learning rates $10^{-4}$ and $3\times10^{-4}$, and were evaluated on the last two validation sessions (2024-01-05 and 2024-01-07, 519 trials). At step 10,000, the A1 greedy PER on these held-out days was 9.86\% for $10^{-4}$ and 9.46\% for $3\times10^{-4}$, compared with 22.12\% for \texttt{hybrid-s0} on the same trials. The plan's \texttt{fine\_tune\_rule} selects the rate with the lower proxy PER, and the D2 decoder settings of the final model were tuned on the same 519 trials using the $3\times10^{-4}$ proxy model (system PER 5.34\%, against 17.86\% for \texttt{hybrid-s0}). Five of the 519 proxy trials share a sentence with the validation days added to the proxy training set; this minor overlap affects only the proxy selection, not the frozen test split. The rule was then applied once to all of the training and validation sessions to obtain \texttt{ft-hybrid-trainval-s0}.
+
+\section{Registered Ablation Matrix}
+\label{app:ablation}
+
+The registered plan contains 51 runs. Its central element is a component ablation matrix in which each of the four claimed mechanisms, and the remaining design choices, is removed in isolation while the training recipe, input stage, and decoding protocol are held fixed. Each row is to be trained with three seeds, selected on validation only, and compared with the full model through paired session bootstrap intervals, with an explicit correction for multiple comparisons or an explicit exploratory label. The parameter count of each disabled configuration is to be reported alongside its error rate, because removing a module also removes capacity. Table~\ref{tab:ablation} lists the matrix. Its 27 runs ($9 \times 3$ seeds) have not yet been executed and are the principal item of future work, as stated in Section~\ref{subsec:limitations}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Registered three-seed component ablations of Tomris-Hybrid}
+  \label{tab:ablation}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Ablation run family} & \textbf{Hypothesis tested} \\
+    \midrule
+    \texttt{abl-dse-lookup} & DSE replaced by a session lookup table with identity fallback: contribution of amortized day-state inference \\
+    \texttt{abl-film-only} & Rank-4 remapping disabled, FiLM retained: value of modelling drift beyond per-channel gain and offset \\
+    \texttt{abl-no-synthetic-days} & Coherent synthetic day transforms disabled: value of self-supervised drift reversal \\
+    \texttt{abl-mgsm-mean} & Memory-gated scale weights replaced by a fixed equal average: value of recurrent scale selection \\
+    \texttt{abl-mgsm-single} & Single dilation ($d = 1$): whether the multiscale effect observed in Tomris-Fusion persists \\
+    \texttt{abl-router-frame} & Router conditioned on the current frame only, as in Tomris-Preview: value of drift-aware routing \\
+    \texttt{abl-no-articulatory} & Articulator-factored head and tier CTCs disabled: value of phonological factorization \\
+    \texttt{abl-no-intermediate} & Intermediate CTC and self-conditioning disabled: value of iterative refinement \\
+    \texttt{abl-no-blank-calibration} & Day-state blank shift disabled: value of learning the blank tendency per day \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The remaining registered runs complete the comparison around this matrix: three seeds of the Stage-1 recipe GRU, three seeds each of a Hybrid and a GRU without the Day-State Encoder (Stage 2), three seeds of the full Hybrid and of the parameter-matched \texttt{gru-control} (Stage 3), three seeds each of the corresponding train+val final models, the two fine-tuning proxy runs, and the single fine-tuned model used for the test results. Of these, \texttt{s1-gru-recipe-s0}, \texttt{hybrid-s0}, the two proxy runs, and \texttt{ft-hybrid-trainval-s0} have been executed. The plan further fixes the number of steps for the registered final models as the median best step of the corresponding Stage-3 family rounded up to the next thousand, written into the plan before those models are trained, which prevents the training budget of the final models from being tuned after the fact.
+
+\section{Extended Baseline Results}
+\label{app:baselines}
+
+\subsection{Per-Seed Results of the Standalone Baselines}
+
+Table~\ref{tab:seeds} lists every seed of the two registered baseline comparisons, including the learning rate selected on validation and the stopping epoch. The test error rates reported as three-seed means in Table~\ref{tab:main_results} are the averages of these rows. No seed was selected or discarded on the basis of test performance. The width-112 GRU shows the largest spread across seeds (sample standard deviation 2.26 percentage points), driven by a comparatively favourable seed 0; the remaining models vary by less than half a percentage point.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Per-seed validation and test PER of the standalone baselines (1,750 test trials, 42,321 tokens)}
+  \label{tab:seeds}
+  \small
+  \begin{tabular}{@{}llcrrrr@{}}
+    \toprule
+    \textbf{Model} & \textbf{Seed} & \textbf{lr} & \textbf{Epoch} & \textbf{Val PER (\%)} & \textbf{Test PER (\%)} & \textbf{Test errors} \\
+    \midrule
+    GRU (width 112) & 0 & $10^{-3}$ & 15 & 41.30 & 47.06 & 19,915 \\
+     & 1 & $10^{-3}$ & 11 & 42.60 & 50.75 & 21,477 \\
+     & 2 & $10^{-3}$ & 17 & 43.01 & 51.15 & 21,649 \\
+    Tomris-Fusion & 0 & $3\times10^{-3}$ & 17 & 43.53 & 50.87 & 21,528 \\
+     & 1 & $3\times10^{-3}$ & 11 & 43.57 & 50.49 & 21,367 \\
+     & 2 & $10^{-3}$ & 10 & 44.45 & 51.11 & 21,632 \\
+    GRU (width 96) & 0 & $10^{-3}$ & 11 & 42.28 & 48.65 & 20,589 \\
+     & 1 & $10^{-3}$ & 16 & 43.62 & 49.33 & 20,877 \\
+     & 2 & $10^{-3}$ & 8 & 42.07 & 48.62 & 20,577 \\
+    Tomris-Preview & 0 & $3\times10^{-3}$ & 11 & 46.70 & 51.47 & 21,783 \\
+     & 1 & $3\times10^{-3}$ & 10 & 45.14 & 50.82 & 21,507 \\
+     & 2 & $3\times10^{-3}$ & 9 & 45.76 & 51.62 & 21,847 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+All baselines share the same training protocol: AdamW with weight decay 0.01, batch 16, gradient clipping at 5, at most 40 epochs with patience 8, session dropout 0.4, a per-session affine input adapter for the training days, and an identity adapter with pooled training normalization for unseen days. Internal GRU dropout is set to zero so that interrupted CUDA runs resume exactly, and resumption checks on the GPU recovered bit-identical weights for GRU, Tomris-Preview, and Tomris-Fusion.
+
+\subsection{Paired Session Comparisons}
+
+The architectural comparisons were registered as parameter-matched pairs: Tomris-Fusion (237,201 parameters) against the width-112 GRU (240,809), and Tomris-Preview (181,329) against the width-96 GRU (191,785). Table~\ref{tab:paired} reports the difference in test PER for each seed with a session bootstrap interval of 2,000 paired resamples that keeps every trial of a resampled day together. Tomris-Preview is worse than its GRU control on all three seeds, with intervals excluding zero. Tomris-Fusion is clearly worse on seed 0 and statistically indistinguishable from its control on seeds 1 and 2. Averaged over seeds, Tomris-Fusion is 1.17 points and Tomris-Preview 2.44 points worse than the corresponding GRU. Neither registered comparison therefore supports a claim of accuracy superiority for the earlier Tomris designs, and this negative result is the starting point of the diagnosis in Section~\ref{sec:hybrid}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Paired test PER differences (candidate minus control, percentage points) with session bootstrap 95\% intervals}
+  \label{tab:paired}
+  \small
+  \begin{tabular}{@{}lcrr@{}}
+    \toprule
+    \textbf{Comparison} & \textbf{Seed} & \textbf{$\Delta$ PER} & \textbf{95\% interval} \\
+    \midrule
+    Tomris-Fusion vs.\ GRU (width 112) & 0 & $+3.81$ & $[+1.11,\ +6.85]$ \\
+     & 1 & $-0.26$ & $[-0.78,\ +0.33]$ \\
+     & 2 & $-0.04$ & $[-0.90,\ +1.11]$ \\
+    Tomris-Preview vs.\ GRU (width 96) & 0 & $+2.82$ & $[+1.93,\ +3.91]$ \\
+     & 1 & $+1.49$ & $[+0.15,\ +2.82]$ \\
+     & 2 & $+3.00$ & $[+1.66,\ +4.69]$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Input Representation and Temporal Resolution}
+
+The compaction experiment trained the same width-96, two-layer GRU on three views of the identical trials (seed 20261009, learning rate $3\times10^{-3}$, at most 30 epochs, patience 8), each with its own training-fitted normalization. Table~\ref{tab:views} shows that integer storage at 20\,ms costs 1.74 points relative to floating point, whereas moving from 20\,ms to 80\,ms frames improves PER by 8.66 points. The second effect is not evidence that coarse temporal information is preferable: at stride one, the 20\,ms view produces sequences four times longer, which a small recurrent model optimized for a fixed budget handles poorly. Tomris-Hybrid resolves this conflict with the learned strided patch embedding of Section~\ref{sec:hybrid}, which reads the full 20\,ms detail but delivers an 80\,ms sequence to the recurrent stages.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Effect of input representation on a fixed width-96 GRU (single seed, fixed budget)}
+  \label{tab:views}
+  \small
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    \textbf{View} & \textbf{Best epoch} & \textbf{Epochs run} & \textbf{Val PER (\%)} & \textbf{Test PER (\%)} & \textbf{Test errors} \\
+    \midrule
+    \texttt{float20} & 11 & 19 & 55.15 & 57.43 & 24,305 \\
+    \texttt{int8\_20} & 15 & 23 & 56.21 & 59.17 & 25,041 \\
+    \texttt{int8\_80} & 5 & 13 & 46.05 & 50.51 & 21,375 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Extended Tomris-Hybrid Results}
+\label{app:hybrid}
+
+\subsection{Validation Diagnostics that Motivated the Design}
+
+Table~\ref{tab:diagnosis} expands the four bottlenecks of Section~\ref{sec:hybrid} with the underlying measurements. They were obtained by re-evaluating the selected seed-0 baseline checkpoints on a training subset (every tenth training trial, scored with its own session adapter) and on the validation split, without consulting any test prediction. The re-standardization rows are an exploratory analysis that used validation features without labels; they were not a registered experiment and served only as design motivation.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Validation diagnostics of the seed-0 baselines that motivated Tomris-Hybrid}
+  \label{tab:diagnosis}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xrr@{}}
+    \toprule
+    \textbf{Measurement} & \textbf{GRU-112} & \textbf{Tomris-Fusion} \\
+    \midrule
+    Training subset PER (own session adapter) & 6.68\% & 9.41\% \\
+    Validation PER (unseen days, identity adapter) & 41.29\% & 43.53\% \\
+    Validation days 144 and 146 (5 to 7 days after the last training day) & 31.6\% / 27.6\% & 35.3\% / 28.9\% \\
+    Validation days 153 to 174 (14 to 35 days after) & 44\%--49\% & 45\%--51\% \\
+    Deletion rate, days 144--146 $\rightarrow$ days 153--174 & 5\%--6\% $\rightarrow$ 13\%--17\% & 6\%--8\% $\rightarrow$ 13\%--21\% \\
+    Unlabelled per-day re-standardization (whole day / first 20 trials) & 40.52\% / 40.45\% & 42.83\% / 42.96\% \\
+    Validation / test word tokens outside the training lexicon & 1.7\% / 1.3\% & \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Three further observations shaped the design. First, the 5,118 training trials contain 5,044 distinct sentences, so the near-perfect training error reflects memorization of day- and trial-specific patterns rather than of sentences. Second, substitutions accounted for 26\% to 30\% of the baseline errors, which motivated the phonologically structured output layer. Third, only 1.7\% of validation word tokens fall outside the training vocabulary, which indicated that a lexicon-constrained decoder could correct a large fraction of the remaining phoneme errors.
+
+\subsection{Decoder Tuning on Validation}
+
+Table~\ref{tab:decoding} documents the full sequence of decoder configurations evaluated on the validation split with \texttt{hybrid-s0} under Track A1. The first D2 grid was tuned on every fourth validation trial and scored on all 1,496 trials. Because all three selected values lay on the boundary of that grid, a wider grid was searched (blank penalty $\{1, 1.5, 2, 3\}$, LM weight $\{1.5, 2, 2.5, 3, 4\}$, word bonus $\{2, 3, 4, 6\}$), which improved PER by only 0.16 points. A frame-wise ensemble with the weaker Stage-1 GRU did not help. These results identified the language model trained on 5,118 training sentences as the limiting factor and led to the leak-filtered FineWeb model, which reduced the validation system PER by a further 0.79 points.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Decoder configurations evaluated on the validation split (\texttt{hybrid-s0}, Track A1, 43,813 tokens)}
+  \label{tab:decoding}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xrrrl@{}}
+    \toprule
+    \textbf{Decoder} & \textbf{PER (\%)} & \textbf{Success (\%)} & \textbf{WER (\%)} & $\beta_{\varnothing}\,/\,\alpha_{\text{LM}}\,/\,\gamma_{\text{word}}$ \\
+    \midrule
+    D0 greedy & 18.45 & 81.55 & -- & -- \\
+    D1 prefix beam 32 with blank penalty & 18.69 & 81.31 & -- & -- \\
+    D2 training-sentence LM, first grid & 15.37 & 84.63 & 25.06 & 1.5 / 1.5 / 2.0 \\
+    D2 training-sentence LM, wide grid & 15.21 & 84.79 & 24.83 & 1.5 / 2.0 / 6.0 \\
+    D2 wide grid, ensemble with Stage-1 GRU & 15.43 & 84.57 & -- & -- \\
+    D2 FineWeb 3-gram LM & 14.42 & 85.58 & 23.21 & 1.0 / 1.5 / 2.0 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The training-sentence language model contained a lexicon of 3,312 words, and its text was verified to contain none of the 3,187 validation and test sentences. The FineWeb model kept 3,004,810 sentences after removing the 308 web sentences that matched a held-out sentence; its 30,075-word lexicon always includes every training word, and n-grams observed only once were pruned. With the FineWeb model, the selected word bonus decreased from 6.0 to 2.0, consistent with a stronger language model needing less compensation for its preference for shorter hypotheses.
+
+\subsection{Interval Estimates of the Test Results}
+
+Table~\ref{tab:intervals} complements Table~\ref{tab:main_results} with interval estimates for every reported metric of the two Tomris-Hybrid tracks. All intervals use 10,000 percentile bootstrap resamples with seed 0, and the corpus rate is recomputed from the per-trial edit counts in every resample. The session-level interval, which resamples whole test days and therefore preserves within-day dependence, is the appropriate summary; with only six test days it is wide. The trial-level interval treats trials as independent and understates uncertainty. Neither interval reflects variation between training seeds.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bootstrap 95\% intervals of the Tomris-Hybrid test results}
+  \label{tab:intervals}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xrrr@{}}
+    \toprule
+    \textbf{Metric} & \textbf{Estimate} & \textbf{Trial-level 95\% CI} & \textbf{Session-level 95\% CI} \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textit{Track A1, D2, 1,750 trials}} \\
+    System PER & 6.55\% & 6.07\%--7.04\% & 3.80\%--9.54\% \\
+    Success ($1-\text{PER}$) & 93.45\% & 92.96\%--93.93\% & 90.46\%--96.20\% \\
+    WER & 10.42\% & 9.67\%--11.17\% & 6.49\%--14.46\% \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textit{Track C, D2, 1,450 trials}} \\
+    System PER & 16.20\% & 15.35\%--17.04\% & 10.65\%--22.68\% \\
+    WER & 24.36\% & 23.13\%--25.60\% & 16.48\%--32.87\% \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Track C was configured on validation before the test decoding: the day-state path and output head of \texttt{hybrid-s0} were updated for 200 steps at a learning rate of $3\times10^{-4}$ on the first 50 labelled trials of each day, and decoded with D2 settings of 0.5 / 1.5 / 3.0. On validation, the same protocol achieved a system PER of 11.04\%. Its weaker test result (16.20\%) is consistent with the temporal gap discussed in Section~\ref{subsec:results}: the calibrated model was last trained on 2023-12-03, six to eight weeks before the test days, and 50 labelled trials per day do not close that gap.
+
+\section{Dataset Preparation and Leakage Controls}
+\label{app:data}
+
+\subsection{Source Verification and Prepared Views}
+
+The neural archive is identified in \path{datasets/voice2026/manifest.json} by its Dryad publisher version (441124), file identifier (4750565), license (CC0 1.0), exact size (26,158,469,306 bytes), and SHA-256 digest. The downloader (\path{download.py}) takes these values from the repository rather than from the network, resumes interrupted transfers, and refuses to prepare an archive whose size or digest differs. Preparation (\path{voice.py}) imports only the neural MATLAB arrays and the sentence cues, verifies participant, session, and bin metadata as well as every array shape, and writes four deterministic views of the same 10\,ms bins: 20\,ms and 80\,ms averages in 32-bit floating point, and the same averages scaled by ten, rounded, and clipped to 8-bit integers. A final short group of bins is averaged over its actual length. Every prepared session file, the trial metadata table, and the split table are recorded with digests, and a previously prepared directory is never overwritten; a rebuild must target a fresh directory and is then compared against the frozen digests.
+
+All 8,489 trials provide enough 80\,ms frames for their CTC targets, including the additional frames required between adjacent repeated phonemes, so no trial is dropped for CTC infeasibility. Clipping in the integer views affects 39 values at 20\,ms and 5 values at 80\,ms across the entire corpus.
+
+\subsection{Reference Construction}
+
+Reference phoneme sequences are derived from the prompted sentence text by a frozen rule: normalization of the cue text, lookup of the first CMUdict pronunciation, removal of vowel stress, and insertion of a word-boundary token between words. The repairs listed in Section~\ref{subsubsec:fineweb_infra} are stored explicitly in \path{cue-corrections.json}, and the original cue text is preserved alongside the canonical label text so that every repair remains inspectable. The repair of \texttt{aking} to \texttt{making} is an inference for a single training trial (\texttt{t15.2023.08.18\_b00\_t160}) whose intended spelling cannot be verified; it does not affect any validation or test reference.
+
+\subsection{Split Construction and Overlap Removal}
+
+The split assigns whole sessions in chronological order, so that every training session precedes every validation session, which in turn precedes every test session. Within this assignment, overlap is removed in two forms: trials of a held-out partition whose normalized sentence text, or whose canonical phoneme sequence, also occurs in another partition are excluded. This removes 125 trials and guarantees that no test sentence and no test pronunciation sequence was seen during training or validation. Every source trial remains listed in the metadata and the split table with its assignment, including the excluded ones. The source provides no official training or validation designation, and the block field of the prepared metadata denotes the whole-session grouping rather than an original acquisition block. All of our normalization statistics, the principal component basis of the Day-State Encoder, and the session vocabulary of the baselines are fitted on training trials only.
+
+\subsection{Relation to the Earlier Brain-to-Text Release}
+
+Participant T15 also contributed the earlier Brain-to-Text data. The two releases share 25 recording dates, and 4,855 rows of the 2026 release match a session and cue pair of the older metadata. None of the 1,750 test rows of this study matches such a pair. Metadata agreement does not establish that the neural trials are identical, and no model in this study is initialized from any external or pretrained checkpoint. The study is therefore a fresh analysis of one participant and not an independent replication on a new cohort.
+
+\section{Software Architecture, Verification, and Reproduction}
+\label{app:software}
+
+\subsection{Module Organization}
+
+The pipeline is implemented as a single Python package (\path{src/paralysis_pipeline}) with a locked dependency set (\path{uv.lock}). Table~\ref{tab:modules} groups its modules by function. Every stage that produces a scientific quantity writes its inputs, settings, and outputs with SHA-256 digests, and every later stage verifies the digests it consumes before proceeding.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Organization of the open-source pipeline}
+  \label{tab:modules}
+  \small
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Function} & \textbf{Modules and responsibility} \\
+    \midrule
+    Data acquisition & \path{download.py}: verified, resumable Dryad download; \path{voice.py}: archive import and the four prepared views \\
+    Data layer & \path{data.py}, \path{dataset.py}: phoneme inventory and trial access; \path{split.py}: chronological split and overlap removal; \path{preprocessing.py}: training-only normalization, global standardizer \\
+    Baseline models & \path{model.py}, \path{train.py}, \path{evaluate.py}, \path{pipeline.py}: GRU, Tomris-Preview, Tomris-Fusion, registered training, selection, and frozen comparison \\
+    Tomris-Hybrid & \path{hybrid.py}: architecture and ablation switches; \path{articulatory.py}: frozen feature matrix; \path{augment.py}: seeded augmentation and day transforms; \path{hybrid_train.py}: context bank, recency sampling, EMA, deterministic resumption, A0/A1 evaluation; \path{hybrid_calibrate.py}: Track C \\
+    Decoding & \path{decode.py}: prefix beam search, lexicon trie, Kneser-Ney language model, held-out sentence filter; \path{decode_eval.py}: decoder tuning and scoring; \path{lm_text.py}: FineWeb corpus construction; \path{rescore.py}: optional LLM n-best rescoring, not part of the frozen protocol \\
+    Statistics and reporting & \path{intervals.py}: percentile bootstrap intervals; \path{reporting.py}: integrity-checked tables and figures \\
+    Live evaluation & \path{run.py}: checkpoint download and verification, device selection, end-to-end scoring, manuscript build \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Testing and Continuous Integration}
+
+The repository contains more than 330 automated tests, and continuous integration rejects any change that fails formatting or lint checks, lowers branch coverage below 90\%, or breaks the installation of the built package from a clean environment. Beyond conventional unit tests, the suite encodes the methodological guarantees of this study as executable checks: that no output frame depends on future input frames or on padding, that the Day-State Encoder receives only earlier trials of the same day, that augmentation is deterministic for a given seed, that an interrupted run resumes to identical weights, that language-model normalization is consistent, that the held-out sentence filter removes every exact and normalized match, and that the reporting module refuses mismatched test identifiers, incomplete seed sets, inconsistent token counts, and metrics that differ from the released values. End-to-end tests run the complete Track A1 chain (training, validation evaluation, decoder tuning, freezing, and test decoding) and the Track C calibration chain on a small synthetic workspace.
+
+\subsection{Released Artifacts}
+
+Model weights and large outputs are not stored in the version-controlled repository but are distributed as release assets with recorded digests (Table~\ref{tab:releases}). The result archives contain per-trial predictions and decoded transcripts that join on \texttt{trial\_id} to the metadata table, together with metrics, tuning records, and the frame-level log-posteriors, so that every table and figure of this article can be regenerated without a GPU and without access to the neural data.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Released checkpoints and outputs with the leading characters of their SHA-256 digests}
+  \label{tab:releases}
+  \small
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Release} & \textbf{SHA-256} & \textbf{Content} \\
+    \midrule
+    \texttt{model-s1-gru-recipe-s0} & \texttt{513ff208\dots} & Stage-1 recipe GRU control \\
+    \texttt{model-hybrid-s0} & \texttt{193ddd73\dots} & Full Tomris-Hybrid trained on the training sessions \\
+    \texttt{model-ft-hybrid-trainval-s0} & \texttt{a1a14566\dots} & Final model used for all Track A1 test results \\
+    \texttt{lm-fineweb-3gram} & \texttt{22f50107\dots} & Leak-filtered FineWeb 3-gram language model (19.6\,MB) \\
+    \texttt{results-hybrid-validation} & \texttt{3fa6e1cc\dots} & Validation evaluation and decoding outputs \\
+    \texttt{results-hybrid-test} & \texttt{7434323c\dots} & Track A1 and C test outputs, proxy outputs, fine-tuning summaries \\
+    \texttt{models-2026-baselines} & \texttt{SHA256SUMS} & Seed-0 checkpoints of the four standalone baselines \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Reproduction Procedure and Independent Rerun}
+
+A complete reproduction from a fresh clone requires four commands: installing the locked environment, downloading and preparing the archive into a fresh directory, and invoking \texttt{run}, which downloads the released checkpoints, verifies their digests, and scores all models on the 1,750 test trials, followed by \texttt{report} for the tables and intervals. Reproducing the Tomris-Hybrid number specifically consists of evaluating the final checkpoint under Track A1 and decoding its log-posteriors with the frozen D2 settings, which the released decoder metadata supplies.
+
+This procedure was carried out independently on a second platform, as summarized in Section~\ref{subsec:results}. The machine was an Apple Silicon computer with 8\,GB of unified memory using the MPS backend, on which the original archive was re-downloaded and re-hashed, the preparation regenerated every frozen split and metadata digest, and all checkpoints were verified before scoring. The greedy Tomris-Hybrid result was reproduced exactly; the system result differed by three phoneme errors out of 42,321, and the four seed-0 baselines by between zero and three errors each. During this rerun, decoding with eight parallel language-model workers, each holding a copy of the 3-gram model of about 1.2\,GB in memory, exhausted the available memory, which led to an automatic limit on the number of decoding workers derived from the physical memory of the host. This limit changes only the degree of parallelism and not the decoded output.
 
 % =============================================================================
 \vspace{0.5cm}
