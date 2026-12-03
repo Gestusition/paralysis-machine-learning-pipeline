@@ -855,14 +855,17 @@ Table~\ref{tab:diagnosis} expands the four bottlenecks of Section~\ref{sec:hybri
     \textbf{Measurement} & \textbf{GRU-112} & \textbf{Tomris-Fusion} \\
     \midrule
     Training subset PER (own session adapter) & 6.68\% & 9.41\% \\
-    Validation PER (unseen days, identity adapter) & 41.29\% & 43.53\% \\
+    Validation PER (unseen days, identity adapter)\textsuperscript{a} & 41.29\% & 43.53\% \\
     Validation days 144 and 146 (5 to 7 days after the last training day) & 31.6\% / 27.6\% & 35.3\% / 28.9\% \\
     Validation days 153 to 174 (14 to 35 days after) & 44\%--49\% & 45\%--51\% \\
     Deletion rate, days 144--146 $\rightarrow$ days 153--174 & 5\%--6\% $\rightarrow$ 13\%--17\% & 6\%--8\% $\rightarrow$ 13\%--21\% \\
     Unlabelled per-day re-standardization (whole day / first 20 trials) & 40.52\% / 40.45\% & 42.83\% / 42.96\% \\
-    Validation / test word tokens outside the training lexicon & 1.7\% / 1.3\% & \\
+    Validation / test word tokens outside the training lexicon (data property) & \multicolumn{2}{c}{1.7\% / 1.3\%} \\
     \bottomrule
   \end{tabularx}
+
+  \smallskip
+  \parbox{\textwidth}{\footnotesize \textsuperscript{a}\,From the re-evaluation of the selected seed-0 checkpoints performed for this diagnosis; Table~\ref{tab:seeds} reports the GRU-112 value recorded at checkpoint selection (41.30\%).}
 \end{table}
 
 Three further observations shaped the design. First, the 5,118 training trials contain 5,044 distinct sentences, so the near-perfect training error reflects memorization of day- and trial-specific patterns rather than of sentences. Second, substitutions accounted for 26\% to 30\% of the baseline errors, which motivated the phonologically structured output layer. Third, only 1.7\% of validation word tokens fall outside the training vocabulary, which indicated that a lexicon-constrained decoder could correct a large fraction of the remaining phoneme errors.
@@ -957,7 +960,7 @@ The pipeline is implemented as a single Python package (\path{src/paralysis_pipe
     \textbf{Function} & \textbf{Modules and responsibility} \\
     \midrule
     Data acquisition & \path{download.py}: verified, resumable Dryad download; \path{voice.py}: archive import and the four prepared views \\
-    Data layer & \path{data.py}, \path{dataset.py}: phoneme inventory and trial access; \path{split.py}: chronological split and overlap removal; \path{preprocessing.py}: training-only normalization, global standardizer \\
+    Data layer & \path{data.py}, \path{dataset.py}: phoneme inventory and trial access; \path{split.py}: chronological split and overlap removal; \path{preprocessing.py}: training-only normalization, global standardizer; \path{representations.py}: the controlled float and 8-bit views of Appendix~\ref{app:baselines}; \path{related.py}: audit of related dataset metadata and optional source archives \\
     Baseline models & \path{model.py}, \path{train.py}, \path{evaluate.py}, \path{pipeline.py}: GRU, Tomris-Preview, Tomris-Fusion, registered training, selection, and frozen comparison \\
     Tomris-Hybrid & \path{hybrid.py}: architecture and ablation switches; \path{articulatory.py}: frozen feature matrix; \path{augment.py}: seeded augmentation and day transforms; \path{hybrid_train.py}: context bank, recency sampling, EMA, deterministic resumption, A0/A1 evaluation; \path{hybrid_calibrate.py}: Track C \\
     Decoding & \path{decode.py}: prefix beam search, lexicon trie, Kneser-Ney language model, held-out sentence filter; \path{decode_eval.py}: decoder tuning and scoring; \path{lm_text.py}: FineWeb corpus construction; \path{rescore.py}: optional LLM n-best rescoring, not part of the frozen protocol \\
@@ -997,7 +1000,14 @@ Model weights and large outputs are not stored in the version-controlled reposit
 
 \subsection{Reproduction Procedure and Independent Rerun}
 
-A complete reproduction from a fresh clone requires four commands: installing the locked environment, downloading and preparing the archive into a fresh directory, and invoking \texttt{run}, which downloads the released checkpoints, verifies their digests, and scores all models on the 1,750 test trials, followed by \texttt{report} for the tables and intervals. Reproducing the Tomris-Hybrid number specifically consists of evaluating the final checkpoint under Track A1 and decoding its log-posteriors with the frozen D2 settings, which the released decoder metadata supplies.
+A complete reproduction from a fresh clone requires four commands:
+\begin{enumerate}[nosep]
+  \item \texttt{uv sync --locked} installs the locked environment;
+  \item \texttt{python -m paralysis\_pipeline.download --prepare artifacts/voice-source} downloads, verifies, and prepares the archive into a fresh directory;
+  \item \texttt{run} downloads the released checkpoints, verifies their digests, and scores all models on the 1,750 test trials;
+  \item \texttt{report} regenerates the tables and intervals.
+\end{enumerate}
+ Reproducing the Tomris-Hybrid number specifically consists of evaluating the final checkpoint under Track A1 and decoding its log-posteriors with the frozen D2 settings, which the released decoder metadata supplies.
 
 This procedure was carried out independently on a second platform, as summarized in Section~\ref{subsec:results}. The machine was an Apple Silicon computer with 8\,GB of unified memory using the MPS backend, on which the original archive was re-downloaded and re-hashed, the preparation regenerated every frozen split and metadata digest, and all checkpoints were verified before scoring. The greedy Tomris-Hybrid result was reproduced exactly; the system result differed by three phoneme errors out of 42,321, and the four seed-0 baselines by between zero and three errors each. During this rerun, decoding with eight parallel language-model workers, each holding a copy of the 3-gram model of about 1.2\,GB in memory, exhausted the available memory, which led to an automatic limit on the number of decoding workers derived from the physical memory of the host. This limit changes only the degree of parallelism and not the decoded output.
 
