@@ -36,3 +36,8 @@ Thumbs.db
 datasets/voice2026/full/
 datasets/voice2026/raw/
 datasets/voice2026/*.zip
+
+# Contributor and AI-assistant workflow files, kept locally only
+AGENTS.md
+CLAUDE.md
+.github/PULL_REQUEST_TEMPLATE.md
