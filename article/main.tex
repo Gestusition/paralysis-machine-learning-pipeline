@@ -1002,8 +1002,8 @@ Model weights and large outputs are not stored in the version-controlled reposit
 
 A complete reproduction from a fresh clone requires four commands:
 \begin{enumerate}[nosep]
-  \item \texttt{uv sync --locked} installs the locked environment;
-  \item \texttt{python -m paralysis\_pipeline.download --prepare artifacts/voice-source} downloads, verifies, and prepares the archive into a fresh directory;
+  \item \texttt{uv sync -{}-locked} installs the locked environment;
+  \item \texttt{python -m paralysis\_pipeline.download -{}-prepare artifacts/voice-source} downloads, verifies, and prepares the archive into a fresh directory;
   \item \texttt{run} downloads the released checkpoints, verifies their digests, and scores all models on the 1,750 test trials;
   \item \texttt{report} regenerates the tables and intervals.
 \end{enumerate}
