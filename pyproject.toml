@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "paralysis-machine-learning-pipeline"
-version = "1.0.0"
+version = "1.0.1"
 description = "Foundation for a reproducible paralysis machine learning pipeline."
 readme = "README.md"
 license-files = ["THIRD_PARTY_NOTICES.md"]
