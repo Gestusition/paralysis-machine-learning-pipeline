@@ -50,26 +50,45 @@ The registered 2026 experiments are:
 | [compaction-2026.json](experiments/compaction-2026.json) | Fresh GRU on float20, int8_20 and int8_80 with identical trial assignments |
 
 All **31 earlier registered 2026 baseline training runs** and the frozen **Tomris-Hybrid**
-test evaluation are complete. Test results on the same 1,750 frozen test trials are:
+test evaluation are complete. Frozen test results (1,750 test trials; 1,450 remaining trials on
+Track C\*) are:
 
 | Model | Test PER | Test success (1 - PER) | Parameters | Protocol / Decoder |
 |---|---:|---:|---:|---|
 | **Tomris-Hybrid (`ft-hybrid-trainval-s0`, track A1, D2)** | **6.55%** | **93.45%** | 5,314,883 | 1 seed, train+val, lexicon + FineWeb 3-gram LM |
 | **Tomris-Hybrid (`ft-hybrid-trainval-s0`, track A1, D0)** | **9.71%** | **90.29%** | 5,314,883 | 1 seed, train+val, greedy CTC |
-| GRU, width 96 (TCN control) | 48.8670% | 51.1330% | 191,785 | 3-seed mean, train-only, greedy CTC |
-| GRU, width 112 (Fusion control) | 49.6530% | 50.3470% | 240,809 | 3-seed mean, train-only, greedy CTC |
-| Tomris-Fusion | 50.8235% | 49.1765% | 237,201 | 3-seed mean, train-only, greedy CTC |
-| Tomris-Preview | 51.3039% | 48.6961% | 181,329 | 3-seed mean, train-only, greedy CTC |
+| Tomris-Hybrid (`hybrid-s0`, track C, D2)\* | 16.20% | 83.80% | 5,314,883 | 1 seed, train-only + 50 labelled trials/test day, lexicon + FineWeb 3-gram LM |
+| Tomris-Hybrid (`hybrid-s0`, track C, D0)\* | 20.24% | 79.76% | 5,314,883 | 1 seed, train-only + 50 labelled trials/test day, greedy CTC |
+| Earlier baseline: GRU, width 96 (TCN control) | 48.8670% | 51.1330% | 191,785 | 3-seed mean, train-only, greedy CTC |
+| Earlier baseline: GRU, width 112 (Fusion control) | 49.6530% | 50.3470% | 240,809 | 3-seed mean, train-only, greedy CTC |
+| Earlier baseline: Tomris-Fusion | 50.8235% | 49.1765% | 237,201 | 3-seed mean, train-only, greedy CTC |
+| Earlier baseline: Tomris-Preview | 51.3039% | 48.6961% | 181,329 | 3-seed mean, train-only, greedy CTC |
 
-Lower PER is better (higher success = 1 - PER is better). For Tomris-Hybrid A1 (D2), 95%
-bootstrap intervals on system PER are **6.07–7.04%** when resampling the 1,750 test trials and
-**3.80–9.54%** when resampling the 6 test days (success 92.96–93.93% and 90.46–96.20%); one seed,
-no retraining, so these cover test sampling only. On Track C (first 50 labelled trials
-per test day from `hybrid-s0`, evaluated on the remaining 1,450 test trials), Tomris-Hybrid
-reaches 16.20% system PER (83.80% success). The earlier train-only comparisons do not
-demonstrate accuracy superiority for Tomris-Preview or Tomris-Fusion and serve as the baseline
-comparison for Tomris-Hybrid. [Measured baseline results and limits](docs/tomris-2026-results.md)
-include all baseline seeds, matched ablations, representation results and paired session intervals;
+\*Track C calibrates train-only `hybrid-s0` (last training day 6 to 8 weeks before test) on the
+first 50 labelled trials of each test day and evaluates on the remaining 1,450 test trials.
+
+Same-recipe validation comparison on the 1,496 validation trials (`train`-only, isolating recipe
+and architecture before `train+val` fine-tuning):
+
+| Model | Val PER | Val success (1 - PER) | Parameters | Protocol / Decoder |
+|---|---:|---:|---:|---|
+| Tomris-Hybrid (`hybrid-s0`, track A1, D2) | 14.42% | 85.58% | 5,314,883 | 1 seed, train-only, lexicon + FineWeb 3-gram LM |
+| **Tomris-Hybrid (`hybrid-s0`, track A1, D0)** | **18.45%** | **81.55%** | 5,314,883 | 1 seed, train-only, greedy CTC |
+| **Stage-1 GRU (`s1-gru-recipe-s0`, D0)** | **21.32%** | **78.68%** | 4,585,609 | 1 seed, train-only, same Hybrid recipe (no DSE, MGSM or articulatory head), greedy CTC |
+
+Lower PER is better (higher success = 1 - PER is better). Under the same `train`-only recipe and
+greedy CTC, Tomris-Hybrid improves over the Stage-1 GRU on validation by **2.87 percentage points**
+(18.45% vs. 21.32%); the parameter-matched `gru-control` (sharing DSE and the articulatory head)
+registered in [`experiments/tomris-hybrid-2026.json`](experiments/tomris-hybrid-2026.json) has not
+been trained yet due to single-GPU compute budget. Most of the test gain from `hybrid-s0` to
+`ft-hybrid-trainval-s0` (6.55% D2 / 9.71% D0) comes from fine-tuning on validation sessions closer
+to the test window plus LM decoding. For Tomris-Hybrid A1 (D2), 95% bootstrap intervals on system
+PER are **6.07-7.04%** when resampling the 1,750 test trials and **3.80-9.54%** when resampling
+the 6 test days (success 92.96-93.93% and 90.46-96.20%); one seed, no retraining, so these cover
+test sampling only. The earlier train-only baselines do not demonstrate accuracy superiority for
+Tomris-Preview or Tomris-Fusion and are retained as historical baselines rather than matched
+backbone ablations. [Measured baseline results and limits](docs/tomris-2026-results.md) include all
+baseline seeds, matched ablations, representation results and paired session intervals;
 [Tomris-Hybrid results](docs/tomris-hybrid-results.md) record validation stages, per-day test
 metrics and caveats.
 
